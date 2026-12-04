@@ -1,0 +1,608 @@
+// @ Nairdraha
+//@version=6
+// ============================================================================
+//  GOLD CONFLUENCE PRO
+//  Trend + Momentum + Strength + Structure + Volatility + Fibonacci + HTF
+//
+//  ── RUMUS (definisi baku / paper asli) ───────────────────────────────────
+//   EMA     : alpha = 2/(n+1);  EMA_t = alpha*P_t + (1-alpha)*EMA_{t-1}
+//   MACD    : Gerald Appel (1979).  MACD = EMA(f)-EMA(s); Signal = EMA(MACD,sig)
+//   RSI     : J. Welles Wilder (1978). RSI = 100 - 100/(1+RS), RS = RMA(g)/RMA(l)
+//   ATR     : J. Welles Wilder (1978). TR = max(H-L,|H-C1|,|L-C1|); ATR = RMA(TR,n)
+//   DMI/ADX : J. Welles Wilder (1978). +DM = max(H-H1,0) if (H-H1)>(L1-L) else 0
+//             -DM = max(L1-L,0) if (L1-L)>(H-H1) else 0 ; DI+ = 100*RMA(+DM)/ATR
+//             DX  = 100*|DI+ - DI-| / (DI+ + DI-) ;  ADX = RMA(DX, n)
+//   FIB     : Level = SwingLow + r*(SwingHigh - SwingLow)
+//             r = 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618
+//             0.618 = phi-1 (Golden Ratio, Leonardo of Pisa, Liber Abaci 1202)
+//
+//  ── REFERENSI ──────────────────────────────────────────────────────────────
+//   * J. Welles Wilder (1978), New Concepts in Technical Trading Systems
+//     -> RSI, ATR, DMI/ADX
+//   * Gerald Appel (1979) -> MACD
+//   * Leonardo of Pisa "Fibonacci", Liber Abaci (1202) -> level retracement
+//   * Dow Theory / price action -> struktur swing HH/HL/LH/LL
+//   * Konfluensi & manajemen posisi berbasis ATR: pendekatan engineering,
+//     bukan indikator klasik — alasan pemilihannya ada di docs/FORMULAS.md
+//
+//  ── JEBAKAN ────────────────────────────────────────────────────────────────
+//   * Semua komponen trend/momentum (EMA, MACD, RSI, struktur) LAGGING.
+//     Ini alat konfirmasi, bukan prediktor pembalikan.
+//   * ADX < ambang = chop. Sinyal trend-following di kondisi itu harus diabaikan.
+//   * Pivot struktur butuh `right bars` untuk konfirmasi -> selalu telat.
+//   * Fibonacci HANYA level minat, bukan support/resistance yang dijamin.
+//     Harus dikonfirmasi reaksi candle.
+//
+//  ── PERUBAHAN ──────────────────────────────────────────────────────────────
+//   1.0  2026-12-04  versi awal: 8 faktor skor, state+transisi, auto-fib,
+//                    manajemen posisi ATR, dashboard detail
+// ============================================================================
+
+indicator("Gold Confluence Pro", "GoldConfPro", overlay = true,
+     max_labels_count = 500, max_lines_count = 100, max_boxes_count = 50)
+
+// ===========================================================================
+// A) TREN
+// ===========================================================================
+gT        = "A · TREN (EMA)"
+emaFlen   = input.int(21,  "EMA Fast",  minval = 1, group = gT)
+emaSlen   = input.int(50,  "EMA Slow",  minval = 1, group = gT)
+emaMlen   = input.int(200, "EMA Macro", minval = 1, group = gT)
+slopeLen  = input.int(5,   "Slope EMA Macro (bar)", minval = 1, group = gT)
+
+// ===========================================================================
+// B) MOMENTUM
+// ===========================================================================
+gMo       = "B · MOMENTUM (MACD / RSI)"
+macdF     = input.int(12, "MACD Fast",   group = gMo)
+macdS     = input.int(26, "MACD Slow",   group = gMo)
+macdSig   = input.int(9,  "MACD Signal", group = gMo)
+rsiLen    = input.int(14, "RSI Length (Wilder)", group = gMo)
+rsiBuy    = input.int(50, "RSI ambang BUY",  minval = 1, maxval = 99, group = gMo)
+rsiSell   = input.int(50, "RSI ambang SELL", minval = 1, maxval = 99, group = gMo)
+rsiOB     = input.int(70, "RSI Overbought",  group = gMo)
+rsiOS     = input.int(30, "RSI Oversold",    group = gMo)
+
+// ===========================================================================
+// C) KEKUATAN PASAR (DMI / ADX)
+// ===========================================================================
+gStr      = "C · KEKUATAN (DMI/ADX, Wilder)"
+diLen     = input.int(14, "DI Length",   group = gStr)
+adxLen    = input.int(14, "ADX Length",  group = gStr)
+adxMin    = input.float(20.0, "ADX minimum (di atas ini = TREND)", step = 0.5, group = gStr)
+adxMax    = input.float(25.0, "ADX kuat", step = 0.5, group = gStr)
+
+// ===========================================================================
+// D) VOLATILITAS (ATR)
+// ===========================================================================
+gVol      = "D · VOLATILITAS (ATR)"
+atrLen    = input.int(14, "ATR Length", group = gVol)
+atrAvgLen = input.int(50, "Rata-rata ATR (bandingan)", minval = 5, group = gVol)
+
+// ===========================================================================
+// E) FIBONACCI
+// ===========================================================================
+gFib      = "E · FIBONACCI (auto)"
+useFib    = input.bool(true,  "Tampilkan Fibonacci", group = gFib)
+fibLen    = input.int(120, "Window swing (bar)", minval = 20, group = gFib,
+     tooltip = "SwingHigh & SwingLow diambil dari window yang SAMA, jadi selalu valid.")
+showExt   = input.bool(true, "Extension 1.272 / 1.618", group = gFib)
+showGolden= input.bool(true, "Zona emas 0.382 - 0.618", group = gFib)
+showRej   = input.bool(true, "Label reaksi candle di level fib", group = gFib)
+
+// ===========================================================================
+// F) STRUKTUR SWING (pola pasar)
+// ===========================================================================
+gSt       = "F · STRUKTUR SWING"
+useStruct = input.bool(true, "Pakai struktur HH/HL/LH/LL sebagai faktor skor", group = gSt)
+showStruct= input.bool(false, "Tampilkan label HH/HL/LH/LL di chart", group = gSt)
+pivL      = input.int(5, "Pivot Left",  minval = 1, group = gSt)
+pivR      = input.int(5, "Pivot Right", minval = 1, group = gSt)
+
+// ===========================================================================
+// G) TIMEFRAME LEBIH TINGGI
+// ===========================================================================
+gHTF      = "G · TIMEFRAME LEBIH TINGGI"
+useHTF    = input.bool(true, "Cek bias HTF", group = gHTF)
+htfTf     = input.timeframe("D", "Timeframe", group = gHTF)
+
+// ===========================================================================
+// H) EKSEKUSI & RISIKO
+// ===========================================================================
+gEx       = "H · EKSEKUSI (ATR)"
+slMult    = input.float(1.5, "Stop Loss = ATR x", step = 0.1, group = gEx)
+rr        = input.float(2.0, "Reward : Risk",     step = 0.1, group = gEx)
+minScore  = input.int(5, "Skor minimum (dari 8)", minval = 1, maxval = 8, group = gEx,
+     tooltip = "Sinyal hanya muncul kalau minimal N faktor sejalan, DAN tidak ada sinyal lawan.")
+useBE     = input.bool(true, "Breakeven setelah harga bergerak X ATR", group = gEx)
+beMult    = input.float(1.0, "Jarak aktivasi breakeven (ATR)", step = 0.1, group = gEx)
+maxHold   = input.int(60, "Maksimal hold (bar)", minval = 5, group = gEx)
+
+// ===========================================================================
+// I) TAMPILAN
+// ===========================================================================
+gV        = "I · Tampilan"
+showEma   = input.bool(true, "Gambar EMA",            group = gV)
+showSLTP  = input.bool(true, "Garis Entry / SL / TP", group = gV)
+showTable = input.bool(true, "Dashboard detail",      group = gV)
+
+// ===========================================================================
+// HITUNGAN DASAR
+// ===========================================================================
+emaF = ta.ema(close, emaFlen)
+emaS = ta.ema(close, emaSlen)
+emaM = ta.ema(close, emaMlen)
+slopeM = ta.slope(emaM, slopeLen)          // kemiringan EMA macro
+
+[macdL, sigL, hist] = ta.macd(close, macdF, macdS, macdSig)
+histUp = hist > hist[1]                    // momentum menguat?
+
+rsi = ta.rsi(close, rsiLen)
+rsiUp = rsi > rsi[1]
+
+atr    = ta.atr(atrLen)
+atrAvg = ta.sma(atr, atrAvgLen)
+volRatio = atrAvg > 0 ? atr / atrAvg : 1.0
+// volExp  = ATR > 1.15 x rata2  -> volatilitas memuai (breakout / news)
+// volCon  = ATR < 0.85 x rata2  -> volatilitas menyusut (konsolidasi)
+volExp = atrAvg > 0 and atr > atrAvg * 1.15
+volCon = atrAvg > 0 and atr < atrAvg * 0.85
+
+[diP, diM, adx] = ta.dmi(diLen, adxLen)
+trending = adx >= adxMin                   // pasar TREND, bukan chop
+strong   = adx >= adxMax
+diBull   = diP > diM
+
+// ===========================================================================
+// STRUKTUR SWING (HH / HL / LH / LL)
+// ===========================================================================
+ph = ta.pivothigh(high, pivL, pivR)
+pl = ta.pivotlow(low, pivL, pivR)
+
+var float swH  = na
+var float swH2 = na
+var float swL  = na
+var float swL2 = na
+
+if not na(ph)
+    swH2 := swH
+    swH  := ph
+if not na(pl)
+    swL2 := swL
+    swL  := pl
+
+hh = not na(swH) and not na(swH2) and swH  > swH2     // Higher High
+lh = not na(swH) and not na(swH2) and swH  < swH2     // Lower  High
+hl = not na(swL) and not na(swL2) and swL  > swL2     // Higher Low
+ll = not na(swL) and not na(swL2) and swL  < swL2     // Lower  Low
+
+// skor struktur: +2 = HH+HL (bull), -2 = LH+LL (bear), 0 = campur
+structScore = (hh ? 1 : 0) + (hl ? 1 : 0) - (lh ? 1 : 0) - (ll ? 1 : 0)
+structUp = useStruct and structScore > 0
+structDn = useStruct and structScore < 0
+
+structTxt = structScore ==  2 ? "HH + HL  (bullish)" :
+             structScore ==  1 ? (hh ? "HH" : "HL") :
+             structScore == -2 ? "LH + LL  (bearish)" :
+             structScore == -1 ? (lh ? "LH" : "LL") : "MIXED"
+
+// ===========================================================================
+// BIAS TIMEFRAME LEBIH TINGGI
+// ===========================================================================
+htfUp = true
+htfTxt = "-"
+if useHTF
+    htfUp := request.security(syminfo.tickerid, htfTf,
+         ta.ema(close, emaFlen) > ta.ema(close, emaSlen),
+         lookahead = barmerge.lookahead_off)
+    htfTxt := htfUp ? "BULL" : "BEAR"
+
+// ===========================================================================
+// FIBONACCI  —  SATU window, jadi swingHigh > swingLow selalu valid
+// ===========================================================================
+hiOff = ta.highestbars(high, fibLen)        // offset negatif
+loOff = ta.lowestbars(low,  fibLen)
+hiIdx = 0 - hiOff                           // umur bar tertinggi (>= 0)
+loIdx = 0 - loOff                           // umur bar terendah  (>= 0)
+
+fibHi = high[hiIdx]
+fibLo = low[loIdx]
+validFib = not na(fibHi) and not na(fibLo) and fibHi > fibLo
+fibRange = validFib ? fibHi - fibLo : na
+
+// arah leg: kalau LOW lebih tua dari HIGH -> kenaikan (pullback buy)
+//           kalau HIGH lebih tua dari LOW -> penurunan (pullback sell)
+isUpLeg = loIdx > hiIdx
+legTxt  = validFib ? (isUpLeg ? "LEG NAIK (cari support)" : "LEG TURUN (cari resistance)") : "-"
+
+// harga level
+fibP(float r) => validFib ? fibLo + r * fibRange : na
+
+ratioNow = validFib ? (close - fibLo) / fibRange : na
+
+// zona emas
+inGolden = not na(ratioNow) and ratioNow >= 0.382 and ratioNow <= 0.618
+
+// posisi harga relatif fib
+posTxt  = na(ratioNow) ? "-" :
+           str.tostring(ratioNow * 100, "#.#") + "%" + (inGolden ? "  (zona emas)" : "")
+posCol  = na(ratioNow) ? color.gray :
+           inGolden ? color.orange : ratioNow > 0.618 ? color.green : color.red
+
+// --- reaksi candle di level kunci (0.382 / 0.5 / 0.618) ---
+nearLevel = false
+nearPrice = na
+nearRatio = na
+if validFib and atr > 0
+    keyRs = array.from(0.382, 0.5, 0.618)
+    for i = 0 to array.size(keyRs) - 1
+        r  = array.get(keyRs, i)
+        lp = fibLo + r * fibRange
+        if math.abs(close - lp) <= 0.35 * atr
+            nearLevel := true
+            nearPrice := lp
+            nearRatio := r
+
+bodySz   = math.abs(close - open)
+upWick   = high  - math.max(close, open)
+dnWick   = math.min(close, open) - low
+bullRej  = nearLevel and close > open and dnWick >= bodySz and close >= nearPrice
+bearRej  = nearLevel and close < open and upWick >= bodySz and close <= nearPrice
+
+// ===========================================================================
+// SKOR KONFLUENSI  (8 faktor)
+// ===========================================================================
+// FAKTOR LONG
+f1L = emaF > emaS                                   // tren menengah naik
+f2L = close > emaM                                  // harga di atas EMA macro
+f3L = slopeM > 0                                    // EMA macro menanjak
+f4L = histUp                                        // momentum MACD menguat
+f5L = diBull                                        // DI+ > DI-
+f6L = trending                                      // ADX >= ambang (bukan chop)
+f7L = rsi > rsiBuy and rsiUp                         // RSI di atas ambang & menanjak
+f8L = structUp                                      // struktur HH/HL
+
+// FAKTOR SELL
+f1S = emaF < emaS
+f2S = close < emaM
+f3S = slopeM < 0
+f4S = not histUp
+f5S = not diBull
+f6S = trending
+f7S = rsi < rsiSell and not rsiUp
+f8S = structDn
+
+bullScore = (f1L ? 1 : 0) + (f2L ? 1 : 0) + (f3L ? 1 : 0) + (f4L ? 1 : 0) +
+             (f5L ? 1 : 0) + (f6L ? 1 : 0) + (f7L ? 1 : 0) + (f8L ? 1 : 0)
+bearScore = (f1S ? 1 : 0) + (f2S ? 1 : 0) + (f3S ? 1 : 0) + (f4S ? 1 : 0) +
+             (f5S ? 1 : 0) + (f6S ? 1 : 0) + (f7S ? 1 : 0) + (f8S ? 1 : 0)
+
+// STATE: harus lolos ambang DAN tidak ada pihak lawan yang juga lolos
+wantLong  = bullScore >= minScore and bearScore <  minScore
+wantShort = bearScore >= minScore and bullScore <  minScore
+
+// TRANSISI: hanya 1 sinyal per perubahan state -> tidak numpuk
+longEntry  = wantLong  and not wantLong[1]
+shortEntry = wantShort and not wantShort[1]
+
+// ===========================================================================
+// POSISI & EKSEKUSI
+// ===========================================================================
+var int   pos      = 0        // 1 = long, -1 = short, 0 = flat
+var float posEntry = na
+var float posSL    = na
+var float posTP    = na
+var int   entryBar = 0
+var int   barsHeld = 0
+
+var int nTrades = 0
+var int nWins   = 0
+var int nLoss   = 0
+
+// --- 1) EXIT ---
+if pos != 0
+    barsHeld := barsHeld + 1
+
+    // breakeven
+    if useBE and pos == 1 and close > posEntry + beMult * atr
+        posSL := math.max(posSL, posEntry)
+    if useBE and pos == -1 and close < posEntry - beMult * atr
+        posSL := math.min(posSL, posEntry)
+
+    bool hitSL = pos == 1 ? low  <= posSL : high >= posSL
+    bool hitTP = pos == 1 ? high >= posTP : low  <= posTP
+    bool to    = barsHeld >= maxHold
+    bool flip  = (pos ==  1 and shortEntry) or (pos == -1 and longEntry)
+
+    if hitSL or hitTP or to or flip
+        float pnl = pos == 1 ? close - posEntry : posEntry - close
+        nTrades := nTrades + 1
+        if hitSL
+            nLoss := nLoss + 1
+        else if hitTP or pnl > 0
+            nWins := nWins + 1
+        else
+            nLoss := nLoss + 1
+        pos := 0
+
+// --- 2) ENTRY (hanya saat FLAT) ---
+if pos == 0
+    if longEntry
+        pos      := 1
+        posEntry := close
+        posSL    := close - slMult * atr
+        posTP    := close + slMult * atr * rr
+        entryBar := bar_index
+        barsHeld := 0
+    else if shortEntry
+        pos      := -1
+        posEntry := close
+        posSL    := close + slMult * atr
+        posTP    := close - slMult * atr * rr
+        entryBar := bar_index
+        barsHeld := 0
+
+winRate = nTrades > 0 ? 100.0 * nWins / nTrades : na
+
+// ===========================================================================
+// GAMBAR — EMA
+// ===========================================================================
+plot(showEma ? emaF : na, "EMA Fast",  color = color.new(color.aqua,    0), linewidth = 2)
+plot(showEma ? emaS : na, "EMA Slow",  color = color.new(color.orange,  0), linewidth = 2)
+plot(showEma ? emaM : na, "EMA Macro", color = color.new(color.fuchsia, 0), linewidth = 3)
+
+// ===========================================================================
+// GAMBAR — SINYAL (transisi state, jadi tidak numpuk)
+// ===========================================================================
+plotshape(longEntry,  "LONG",  shape.labelup,   location.belowbar, color.new(color.green, 0), text = "LONG",  textcolor = color.white, size = size.small)
+plotshape(shortEntry, "SHORT", shape.labeldown, location.abovebar, color.new(color.red,   0), text = "SHORT", textcolor = color.white, size = size.small)
+
+// ===========================================================================
+// GAMBAR — GARIS ENTRY / SL / TP (hanya posisi terbuka)
+// ===========================================================================
+var line lEntry = na
+var line lSL    = na
+var line lTP    = na
+
+if showSLTP
+    if pos != 0
+        if na(lEntry)
+            lEntry := line.new(entryBar, posEntry, bar_index + 1, posEntry,
+                 color = color.new(color.gray, 0), width = 2, style = line.style_solid)
+            lSL := line.new(entryBar, posSL, bar_index + 1, posSL,
+                 color = color.new(color.red, 0), width = 1, style = line.style_dashed)
+            lTP := line.new(entryBar, posTP, bar_index + 1, posTP,
+                 color = color.new(color.green, 0), width = 1, style = line.style_dashed)
+        else
+            line.set_x1(lEntry, entryBar)
+            line.set_y1(lEntry, posEntry)
+            line.set_x2(lEntry, bar_index + 1)
+            line.set_y2(lEntry, posEntry)
+            line.set_x1(lSL, entryBar)
+            line.set_y1(lSL, posSL)
+            line.set_x2(lSL, bar_index + 1)
+            line.set_y2(lSL, posSL)
+            line.set_x1(lTP, entryBar)
+            line.set_y1(lTP, posTP)
+            line.set_x2(lTP, bar_index + 1)
+            line.set_y2(lTP, posTP)
+    else
+        if not na(lEntry)
+            line.delete(lEntry)
+            line.delete(lSL)
+            line.delete(lTP)
+            lEntry := na
+            lSL    := na
+            lTP    := na
+
+// ===========================================================================
+// GAMBAR — FIBONACCI (redraw hanya saat swing berubah)
+// ===========================================================================
+var float lastFibHi = na
+var float lastFibLo = na
+var line[]  fibLines  = array.new_line()
+var label[] fibLabels = array.new_label()
+var box     fibBox    = na
+
+fibChanged = validFib and (fibHi != lastFibHi or fibLo != lastFibLo)
+
+if useFib and fibChanged
+    lastFibHi := fibHi
+    lastFibLo := fibLo
+
+    while array.size(fibLines) > 0
+        line.delete(array.pop(fibLines))
+    while array.size(fibLabels) > 0
+        label.delete(array.pop(fibLabels))
+    if not na(fibBox)
+        box.delete(fibBox)
+        fibBox := na
+
+    lvls = showExt ? array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618) :
+                     array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)
+
+    for i = 0 to array.size(lvls) - 1
+        r     = array.get(lvls, i)
+        price = fibLo + r * fibRange
+        key   = r == 0.618 or r == 0.382
+        ext   = r > 1.0
+        c     = r < 0.001 or math.abs(r - 1.0) < 0.001 ? color.new(color.white, 0) :
+                 math.abs(r - 0.618) < 0.001 ? color.new(color.orange, 0) :
+                 math.abs(r - 0.382) < 0.001 ? color.new(color.aqua, 0) :
+                 math.abs(r - 0.5)   < 0.001 ? color.new(color.gray, 0) :
+                 ext ? color.new(color.fuchsia, 0) : color.new(color.silver, 30)
+
+        array.push(fibLines, line.new(bar_index, price, bar_index + 1, price,
+             color  = c,
+             width  = key ? 2 : 1,
+             style  = (r == 0.0 or r == 1.0) ? line.style_solid : line.style_dashed,
+             extend = extend.right))
+
+        array.push(fibLabels, label.new(bar_index + 1, price,
+             r < 0.001 ? "0.000" : math.abs(r - 1.0) < 0.001 ? "1.000" : str.tostring(r, "#.###"),
+             style     = label.style_label_left,
+             color     = color.new(color.black, 55),
+             textcolor = c,
+             size      = size.small,
+             yloc      = yloc.price))
+
+    if showGolden
+        fibBox := box.new(bar_index - 3, fibLo + 0.618 * fibRange, bar_index + 1, fibLo + 0.382 * fibRange,
+             bgcolor      = color.new(color.yellow, 93),
+             border_color = color.new(color.yellow, 85),
+             border_width = 1)
+
+if useFib and validFib
+    for i = 0 to array.size(fibLines) - 1
+        line.set_x2(array.get(fibLines, i), bar_index + 1)
+    for i = 0 to array.size(fibLabels) - 1
+        label.set_x(array.get(fibLabels, i), bar_index + 1)
+    if not na(fibBox)
+        box.set_right(fibBox, bar_index + 1)
+
+// reaksi candle di level fib
+if showRej and validFib
+    if bullRej
+        label.new(bar_index, low, "FIB REJ ▲ " + str.tostring(nearRatio, "#.###"),
+             style     = label.style_label_up,
+             color     = color.new(color.teal, 15),
+             textcolor = color.white,
+             size      = size.tiny)
+    if bearRej
+        label.new(bar_index, high, "FIB REJ ▼ " + str.tostring(nearRatio, "#.###"),
+             style     = label.style_label_down,
+             color     = color.new(color.maroon, 15),
+             textcolor = color.white,
+             size      = size.tiny)
+
+// struktur swing
+if showStruct
+    if not na(ph)
+        label.new(bar_index, high, lh ? "LH" : hh ? "HH" : "H",
+             style = label.style_label_down, color = color.new(color.black, 40),
+             textcolor = lh ? color.red : color.lime, size = size.tiny, yloc = yloc.abovebar)
+    if not na(pl)
+        label.new(bar_index, low, ll ? "LL" : hl ? "HL" : "L",
+             style = label.style_label_up, color = color.new(color.black, 40),
+             textcolor = ll ? color.red : color.lime, size = size.tiny, yloc = yloc.belowbar)
+
+// ===========================================================================
+// DASHBOARD DETAIL
+// ===========================================================================
+var table dash = table.new(position.top_right, 3, 17, border_width = 1)
+
+if showTable and barstate.islast
+    table.cell(dash, 0, 0, "GOLD CONFLUENCE PRO", bgcolor = color.new(color.navy, 15), text_color = color.white)
+    table.cell(dash, 1, 0, timeframe.period,            bgcolor = color.new(color.navy, 15), text_color = color.white)
+    table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = color.new(color.navy, 15), text_color = color.yellow)
+
+    // 1 Regime
+    regime = adx >= adxMax ? "TREND KUAT" : adx >= adxMin ? "TREND" : "CHOP / SIDEWAYS"
+    regimeC = adx >= adxMax ? color.lime : adx >= adxMin ? color.green : color.red
+    table.cell(dash, 0, 1, "Regime (ADX)")
+    table.cell(dash, 1, 1, regime, text_color = regimeC)
+    table.cell(dash, 2, 1, str.tostring(adx, "#.#"), text_color = regimeC)
+
+    // 2 Tren EMA
+    trendTxt = emaF > emaS ? "NAIK" : "TURUN"
+    table.cell(dash, 0, 2, "Tren EMA " + str.tostring(emaFlen) + "/" + str.tostring(emaSlen))
+    table.cell(dash, 1, 2, trendTxt, text_color = emaF > emaS ? color.green : color.red)
+    table.cell(dash, 2, 2, str.tostring(emaF - emaS, "#.##"), text_color = emaF > emaS ? color.green : color.red)
+
+    // 3 Macro
+    table.cell(dash, 0, 3, "vs EMA " + str.tostring(emaMlen))
+    table.cell(dash, 1, 3, close > emaM ? "DI ATAS" : "DI BAWAH", text_color = close > emaM ? color.green : color.red)
+    table.cell(dash, 2, 3, (slopeM > 0 ? "▲ " : "▼ ") + str.tostring(math.abs(slopeM), "#.###"),
+         text_color = slopeM > 0 ? color.green : color.red)
+
+    // 4 Momentum MACD
+    table.cell(dash, 0, 4, "Momentum MACD")
+    table.cell(dash, 1, 4, histUp ? "MENGUAT" : "MELEMAH", text_color = histUp ? color.green : color.red)
+    table.cell(dash, 2, 4, str.tostring(hist, "#.#####"), text_color = hist >= 0 ? color.green : color.red)
+
+    // 5 Kekuatan DMI
+    table.cell(dash, 0, 5, "Kekuatan (DI+/DI-)")
+    table.cell(dash, 1, 5, diBull ? "BULL" : "BEAR", text_color = diBull ? color.green : color.red)
+    table.cell(dash, 2, 5, str.tostring(diP, "#.#") + " / " + str.tostring(diM, "#.#"),
+         text_color = diBull ? color.green : color.red)
+
+    // 6 RSI
+    rsiState = rsi >= rsiOB ? "OVERBOUGHT" : rsi <= rsiOS ? "OVERSOLD" : rsi > 50 ? "BULL" : "BEAR"
+    rsiCol = rsi >= rsiOB ? color.orange : rsi <= rsiOS ? color.aqua : rsi > 50 ? color.green : color.red
+    table.cell(dash, 0, 6, "RSI (" + str.tostring(rsiLen) + ")")
+    table.cell(dash, 1, 6, rsiState, text_color = rsiCol)
+    table.cell(dash, 2, 6, str.tostring(rsi, "#.0"), text_color = rsiCol)
+
+    // 7 Struktur
+    table.cell(dash, 0, 7, "Struktur swing")
+    table.cell(dash, 1, 7, structTxt, text_color = structScore > 0 ? color.green : structScore < 0 ? color.red : color.gray)
+    table.cell(dash, 2, 7, structScore > 0 ? "+" + str.tostring(structScore) : str.tostring(structScore),
+         text_color = structScore > 0 ? color.green : structScore < 0 ? color.red : color.gray)
+
+    // 8 Volatilitas
+    volTxt = volExp ? "MEMUAI" : volCon ? "MENYUSUT" : "NORMAL"
+    volCol = volExp ? color.orange : volCon ? color.aqua : color.silver
+    table.cell(dash, 0, 8, "Volatilitas (ATR)")
+    table.cell(dash, 1, 8, volTxt, text_color = volCol)
+    table.cell(dash, 2, 8, str.tostring(atr, "#.###") + " (" + str.tostring(volRatio, "#.##") + "x)",
+         text_color = volCol)
+
+    // 9 HTF
+    table.cell(dash, 0, 9, "Bias HTF " + htfTf)
+    table.cell(dash, 1, 9, useHTF ? htfTxt : "OFF", text_color = htfUp ? color.green : color.red)
+    table.cell(dash, 2, 9, "")
+
+    // 10 Fib arah leg
+    table.cell(dash, 0, 10, "Fib leg")
+    table.cell(dash, 1, 10, legTxt, text_color = validFib ? (isUpLeg ? color.aqua : color.orange) : color.gray)
+    table.cell(dash, 2, 10, "")
+
+    // 11 Fib levels
+    table.cell(dash, 0, 11, "Fib 0.618 / 0.382")
+    table.cell(dash, 1, 11,
+         validFib ? str.tostring(fibP(0.618), "#.##") + "  /  " + str.tostring(fibP(0.382), "#.##") : "-",
+         text_color = color.orange)
+    table.cell(dash, 2, 11, "")
+
+    // 12 Posisi harga vs fib
+    table.cell(dash, 0, 12, "Harga vs Fib")
+    table.cell(dash, 1, 12, posTxt, text_color = posCol)
+    table.cell(dash, 2, 12, "")
+
+    // 13 Skor
+    table.cell(dash, 0, 13, "Skor BULL / BEAR")
+    table.cell(dash, 1, 13, str.tostring(bullScore) + "  /  " + str.tostring(bearScore) +
+         "   (min " + str.tostring(minScore) + ")", text_color = color.white)
+    table.cell(dash, 2, 13, "")
+
+    // 14 Posisi
+    posState = pos == 1 ? "LONG" : pos == -1 ? "SHORT" : "FLAT"
+    posCol2  = pos == 1 ? color.green : pos == -1 ? color.red : color.gray
+    table.cell(dash, 0, 14, "Posisi")
+    table.cell(dash, 1, 14, posState, text_color = posCol2)
+    table.cell(dash, 2, 14, pos != 0 ? str.tostring(posEntry, "#.##") + " · SL " + str.tostring(posSL, "#.##") +
+         " · TP " + str.tostring(posTP, "#.##") : "", text_color = posCol2)
+
+    // 15 Statistik
+    table.cell(dash, 0, 15, "Statistik trade")
+    table.cell(dash, 1, 15, str.tostring(nTrades) + " trade · " + str.tostring(nWins) + "W / " + str.tostring(nLoss) + "L")
+    table.cell(dash, 2, 15, na(winRate) ? "-" : str.tostring(winRate, "#.#") + "%",
+         text_color = not na(winRate) and winRate >= 50 ? color.green : color.red)
+
+    // 16 Catatan
+    note = pos != 0 ? "hold " + str.tostring(barsHeld) + "/" + str.tostring(maxHold) + " bar" :
+         adx < adxMin ? "ADX rendah — pertimbangkan tunggu" :
+         volExp ? "Volatilitas memuai — hati-hati SL melebar" :
+         inGolden ? "Harga di zona emas fib — tunggu reaksi" : "Menunggu konfluensi"
+    table.cell(dash, 0, 16, "Catatan")
+    table.cell(dash, 1, 16, note, text_color = color.silver)
+    table.cell(dash, 2, 16, "")
+
+// ===========================================================================
+// ALERT
+// ===========================================================================
+var bool wasPos = false
+alertcondition(longEntry,  "LONG",  "GoldConfPro LONG  @ {{close}}")
+alertcondition(shortEntry, "SHORT", "GoldConfPro SHORT @ {{close}}")
+alertcondition(wasPos and pos == 0, "EXIT", "GoldConfPro EXIT @ {{close}}")
+wasPos := pos != 0
