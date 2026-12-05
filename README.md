@@ -19,19 +19,18 @@ matematika yang ditulis eksplisit dan dirujuk ke sumber aslinya, bukan karangan.
 
 ```
 .
-├── pine/                  # source Pine Script, dikelompokkan per kategori
-│   ├── trend/             # EMA, SMA, SuperTrend, Ichimoku, ...
-│   ├── momentum/          # RSI, MACD, Stochastic, CCI, ...
-│   ├── volatility/        # ATR, Bollinger, Keltner, ...
-│   ├── structure/         # swing high/low, HH/HL/LH/LL, market structure
-│   ├── fibonacci/         # retracement, extension, auto-fib
-│   ├── signals/           # indikator gabungan / sistem sinyal
-│   └── lib/               # fungsi bersama (helper, warna, formatting)
-├── templates/             # template indikator baru
-├── docs/                  # rumus, referensi, catatan desain
-├── tools/                 # cek & validasi
+├── pine/                        # source Pine Script
+│   └── signals/                 # indikator gabungan / sistem sinyal
+│       └── confluence_pro.pine
+├── templates/                   # template indikator baru
+├── docs/                        # rumus, referensi, catatan desain
+├── tools/                       # cek & validasi
 └── README.md
 ```
+
+Folder kategori baru (`trend/`, `momentum/`, `volatility/`, `structure/`,
+`fibonacci/`, `lib/`) dibuat **saat indikator pertamanya ditambahkan** —
+jangan commit folder kosong.
 
 ## Kategori
 
