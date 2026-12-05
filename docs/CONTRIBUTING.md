@@ -4,7 +4,8 @@
 
 - `snake_case.pine`
 - Contoh: `confluence_pro.pine`, `auto_fibonacci.pine`
-- Simpan di folder kategori yang sesuai: `pine/<kategori>/`
+- Simpan indikator satuan di `pine/single/<kategori>/`,
+  indikator gabungan di `pine/combined/`
 
 ## Struktur file
 
@@ -99,6 +100,6 @@ Pakai format:
 <kategori>: <apa yang berubah>
 
 contoh:
-signals: tambah filter ADX & exit otomatis
+combined: tambah filter ADX & exit otomatis
 fibonacci: perbaiki pengambilan swing pakai satu window
 ```

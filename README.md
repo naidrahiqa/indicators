@@ -1,81 +1,85 @@
 # indicators
 
-Repo kumpulan indikator trading — **Pine Script (TradingView)**, dengan rumus
-matematika yang ditulis eksplisit dan dirujuk ke sumber aslinya, bukan karangan.
+A collection of trading indicators — **Pine Script (TradingView)** — with the
+math written out explicitly and referenced to its original source, not made up.
 
-## Prinsip
+## Principles
 
-1. **Rumus harus jelas.** Setiap indikator wajib menyebut definisi/formula yang
-   dipakai di komentar header — bukan cuma "pakai EMA".
-2. **Rujukan harus nyata.** Sebut paper/penulis/tahun kalau ada
-   (mis. Wilder 1978, Appel 1979, Bollinger 1983). Kalau tidak ada rujukan,
-   tulis kenapa rumusnya dipilih.
-3. **Tidak ada kotak hitam.** Parameter, ambang, dan skor harus terbuka
-   dan bisa diubah lewat `input`.
-4. **Logika state, bukan event.** Sinyal yang pakai `crossover` mentah itu
-   rawan numpuk di market chop. Pakai ambang + transisi state.
+1. **Formulas must be clear.** Every indicator must state the definition/formula
+   used in its header comment — not just "uses EMA".
+2. **References must be real.** Cite the paper/author/year when available
+   (e.g. Wilder 1978, Appel 1979, Bollinger 1983). If there is no reference,
+   write why that formula was chosen.
+3. **No black boxes.** Parameters, thresholds, and scores must be exposed and
+   adjustable through `input`.
+4. **State logic, not events.** Signals based on raw `crossover` pile up in
+   choppy markets. Use thresholds + state transitions.
 
-## Struktur
+## Structure
 
 ```
 .
 ├── pine/
-│   ├── trend/                    # arah & kekuatan tren
-│   │   ├── ema_trend.pine
-│   │   └── dmi_adx.pine
-│   ├── momentum/                 # kecepatan/perubahan harga
-│   │   ├── rsi.pine
-│   │   └── macd.pine
-│   ├── volatility/               # rentang/lebar harga
-│   │   └── atr.pine
-│   ├── structure/                # swing & struktur pasar
-│   │   └── swing_structure.pine
-│   ├── fibonacci/                # retracement & extension
-│   │   └── auto_fibonacci.pine
-│   └── signals/                  # indikator gabungan
+│   ├── single/                   # standalone indicators (one per file)
+│   │   ├── trend/                # trend direction & strength
+│   │   │   ├── ema_trend.pine
+│   │   │   └── dmi_adx.pine
+│   │   ├── momentum/             # price speed / momentum
+│   │   │   ├── rsi.pine
+│   │   │   └── macd.pine
+│   │   ├── volatility/           # price range / volatility
+│   │   │   └── atr.pine
+│   │   ├── structure/            # swing detection & market structure
+│   │   │   └── swing_structure.pine
+│   │   └── fibonacci/            # retracement & extension
+│   │       └── auto_fibonacci.pine
+│   └── combined/                 # combined indicator (used on TradingView)
 │       └── confluence_pro.pine
-├── templates/                    # template indikator baru
+├── templates/                    # new indicator template
 │   └── indicator.pine
-├── docs/                         # rumus, referensi, catatan desain
-├── tools/                        # cek & validasi
+├── docs/                         # formulas, references, design notes
+├── tools/                        # checks & validation
 └── README.md
 ```
 
-Indikator komponen dipisah per kategori dan bisa dipakai sendiri di TradingView.
-`pine/signals/confluence_pro.pine` adalah **satu-satunya indikator gabungan**
-yang menggabungkan semua komponen untuk dipakai trading.
+Standalone indicators live in `pine/single/<category>/`; each one can be applied
+on TradingView on its own. `pine/combined/confluence_pro.pine` is the **only
+combined indicator** — it merges all components into one script for trading.
 
-Folder kategori baru dibuat saat indikator pertamanya ditambahkan — jangan
-commit folder kosong.
+Category folders are created when their first indicator is added — do not commit
+empty folders.
 
-## Kategori
+## Categories
 
-| Folder | Isi |
+| Folder | Contents |
 |---|---|
-| `pine/trend/` | indikator arah tren |
-| `pine/momentum/` | indikator kecepatan/perubahan harga |
-| `pine/volatility/` | indikator rentang/lebar harga |
-| `pine/structure/` | deteksi swing & pola struktur pasar |
-| `pine/fibonacci/` | retracement & extension otomatis |
-| `pine/signals/` | sistem sinyal yang menggabungkan beberapa faktor |
-| `pine/lib/` | fungsi yang dipakai lintas indikator |
+| `pine/single/trend/` | trend direction indicators |
+| `pine/single/momentum/` | price speed / momentum indicators |
+| `pine/single/volatility/` | price range / volatility indicators |
+| `pine/single/structure/` | swing detection & market structure patterns |
+| `pine/single/fibonacci/` | automatic retracement & extension |
+| `pine/combined/` | combined indicators applied on TradingView |
+| `pine/lib/` | functions shared across indicators (when needed) |
 
-## Menambah indikator baru
+## Adding a new indicator
 
-1. Salin `templates/indicator.pine` ke kategori yang sesuai.
-2. Isi bagian **RUMUS & REFERENSI** di header — wajib.
-3. Tulis file-nya `snake_case.pine`, contoh: `confluence_pro.pine`.
-4. Update tabel di `docs/INDICATORS.md`.
+1. Copy `templates/indicator.pine` into the matching `pine/single/<category>/`
+   folder (use `pine/combined/` for a combined indicator).
+2. Fill in the **RUMUS** (formulas) and **REFERENSI** (references) header
+   blocks — mandatory.
+3. Name the file `snake_case.pine`, e.g. `confluence_pro.pine`.
+4. Update the table in `docs/INDICATORS.md`.
 5. Commit.
 
-## Instalasi ke TradingView
+## Installing into TradingView
 
-Buka file `.pine` → copy seluruh isi → Pine Editor → tempel → **Add to chart**.
+Open the `.pine` file → copy its full contents → Pine Editor → paste →
+**Add to chart**.
 
-> Pine Script v6. Kalau indikator kamu versi lain, tulis `//@version=`
-> di baris pertama.
+> Pine Script v6. If your indicator uses another version, put `//@version=`
+> on the first line.
 
-## Dokumentasi
+## Documentation
 
-- [`docs/FORMULAS.md`](docs/FORMULAS.md) — daftar rumus & referensi
-- [`docs/INDICATORS.md`](docs/INDICATORS.md) — daftar indikator yang tersedia
+- [`docs/FORMULAS.md`](docs/FORMULAS.md) — formulas & references
+- [`docs/INDICATORS.md`](docs/INDICATORS.md) — available indicators

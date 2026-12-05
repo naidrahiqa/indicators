@@ -23,14 +23,14 @@ Catatan pemakaian / jebakan:
 
 | Indikator | File | Bagian rumus |
 |---|---|---|
-| EMA Trend | `pine/trend/ema_trend.pine` | EMA, Slope |
-| DMI / ADX | `pine/trend/dmi_adx.pine` | DMI / ADX |
-| RSI Pro | `pine/momentum/rsi.pine` | RSI |
-| MACD Pro | `pine/momentum/macd.pine` | MACD |
-| ATR Pro | `pine/volatility/atr.pine` | ATR |
-| Swing Structure | `pine/structure/swing_structure.pine` | Struktur pasar |
-| Auto Fibonacci | `pine/fibonacci/auto_fibonacci.pine` | Fibonacci Retracement |
-| Confluence Pro | `pine/signals/confluence_pro.pine` | Konfluensi + semua bagian di atas |
+| EMA Trend | `pine/single/trend/ema_trend.pine` | EMA, Slope |
+| DMI / ADX | `pine/single/trend/dmi_adx.pine` | DMI / ADX |
+| RSI Pro | `pine/single/momentum/rsi.pine` | RSI |
+| MACD Pro | `pine/single/momentum/macd.pine` | MACD |
+| ATR Pro | `pine/single/volatility/atr.pine` | ATR |
+| Swing Structure | `pine/single/structure/swing_structure.pine` | Struktur pasar |
+| Auto Fibonacci | `pine/single/fibonacci/auto_fibonacci.pine` | Fibonacci Retracement |
+| Confluence Pro | `pine/combined/confluence_pro.pine` | Konfluensi + semua bagian di atas |
 
 ---
 
@@ -49,7 +49,7 @@ EMA_t = alpha * P_t + (1 - alpha) * EMA_{t-1}
 - **Jebakan:** EMA selalu *lagging*. Dia bagus untuk filter arah, bukan untuk
   memprediksi pembalikan.
 
-### Bias tren (`pine/trend/ema_trend.pine`)
+### Bias tren (`pine/single/trend/ema_trend.pine`)
 
 ```
 trendUp = EMA_fast > EMA_slow
@@ -81,7 +81,7 @@ belakang. Selisih nilai sekarang dengan satu bar sebelumnya = kemiringan
 
 - **Kenapa bukan `ta.slope`?** Pine v6 tidak punya fungsi itu. `ta.linreg`
   adalah built-in resmi, jadi slope dihitung dari selisihnya.
-- Dipakai di `pine/trend/ema_trend.pine` (`slopeMacro`) dan Confluence Pro
+- Dipakai di `pine/single/trend/ema_trend.pine` (`slopeMacro`) dan Confluence Pro
   (`slopeM`, slope EMA macro).
 - **Jebakan:** `slopeLen` terlalu kecil = slope goyang dan balik arah tiap bar.
   Ini pengukur arah/kecepatan, bukan sinyal entry.
@@ -123,7 +123,7 @@ RSI     = 100 - 100 / (1 + RS)
 - **Jebakan:** di tren kuat, RSI bisa "overbought" lama sekali. Jangan pakai
   RSI tunggal sebagai sinyal jual di uptrend.
 
-### State momentum (`pine/momentum/rsi.pine`)
+### State momentum (`pine/single/momentum/rsi.pine`)
 
 ```
 bull = RSI > 50 dan RSI_t > RSI_{t-1}
@@ -153,7 +153,7 @@ Default klasik: fast 12, slow 26, signal 9.
 - **Jebakan:** cross MACD di market *chop* akan berulang banyak kali.
   Filter dengan ADX atau struktur swing.
 
-### State momentum (`pine/momentum/macd.pine`)
+### State momentum (`pine/single/momentum/macd.pine`)
 
 ```
 momUp = MACD > Signal dan Hist_t > Hist_{t-1}
@@ -182,7 +182,7 @@ Dipakai untuk:
 yang beda order of magnitude. Angka tetap = SL terlalu rapat di satu instrumen,
 terlalu lebar di instrumen lain.
 
-### Regime volatilitas (`pine/volatility/atr.pine`)
+### Regime volatilitas (`pine/single/volatility/atr.pine`)
 
 ```
 ratio  = ATR / SMA(ATR, m)
@@ -217,7 +217,7 @@ ADX = RMA(DX, n)
 
 **Ini filter paling berguna** untuk mencegah sinyal numpuk di market sideways.
 
-### State arah & regime (`pine/trend/dmi_adx.pine`)
+### State arah & regime (`pine/single/trend/dmi_adx.pine`)
 
 ```
 trending = ADX >= adxMin        // default 20
@@ -241,7 +241,7 @@ r = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0,
 ```
 
 Setiap indikator yang memakai level ini harus memakai **satu set yang sama**
-(`pine/fibonacci/auto_fibonacci.pine` dan `pine/signals/confluence_pro.pine`
+(`pine/single/fibonacci/auto_fibonacci.pine` dan `pine/combined/confluence_pro.pine`
 mendefinisikannya sekali di kode).
 
 Asal-usul angkanya:
@@ -281,7 +281,7 @@ loIdx > hiIdx  →  low lebih tua dari high  →  LEG NAIK   (cari support)
 hiIdx > loIdx  →  high lebih tua dari low  →  LEG TURUN  (cari resistance)
 ```
 
-### Reaksi candle di level (`pine/fibonacci/auto_fibonacci.pine`)
+### Reaksi candle di level (`pine/single/fibonacci/auto_fibonacci.pine`)
 
 Label reaksi hanya dibuat kalau close dekat level kunci (0.382 / 0.5 / 0.618):
 
@@ -316,7 +316,7 @@ structScore = (HH ? 1 : 0) + (HL ? 1 : 0) - (LH ? 1 : 0) - (LL ? 1 : 0)
 **Jebakan:** pivot butuh `right bars` untuk konfirmasi, jadi selalu *lagging*
 beberapa bar. Struktur adalah **konteks**, bukan pemicu entry.
 
-### Pivot yang dipakai (`pine/structure/swing_structure.pine`)
+### Pivot yang dipakai (`pine/single/structure/swing_structure.pine`)
 
 ```
 pivotHigh = high[pivR] == max(high[0 .. pivL + pivR])   // konfirmasi pivR bar kemudian
