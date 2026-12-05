@@ -2,17 +2,88 @@
 
 Tabel ini wajib diupdate tiap kali menambah/mengubah indikator.
 
+Indikator komponen dipisah per kategori dan bisa dipakai sendiri di TradingView.
+`Confluence Pro` adalah satu-satunya **indikator gabungan** untuk trading.
+
 | File | Nama | Kategori | Rumus utama | Referensi |
 |---|---|---|---|---|
-| [`pine/signals/confluence_pro.pine`](pine/signals/confluence_pro.pine) | Confluence Pro | signal | EMA + MACD + RSI + DMI/ADX + ATR + struktur + Fibonacci | Wilder (1978), Appel (1979), Fibonacci (1202) |
+| [`pine/trend/ema_trend.pine`](pine/trend/ema_trend.pine) | EMA Trend | trend | EMA + slope regresi | standar TA; slope: engineering |
+| [`pine/trend/dmi_adx.pine`](pine/trend/dmi_adx.pine) | DMI / ADX | trend | Wilder DMI/ADX | Wilder (1978) |
+| [`pine/momentum/rsi.pine`](pine/momentum/rsi.pine) | RSI Pro | momentum | Wilder RSI | Wilder (1978) |
+| [`pine/momentum/macd.pine`](pine/momentum/macd.pine) | MACD Pro | momentum | Appel MACD | Appel (1979) |
+| [`pine/volatility/atr.pine`](pine/volatility/atr.pine) | ATR Pro | volatility | Wilder ATR + rasio | Wilder (1978) |
+| [`pine/structure/swing_structure.pine`](pine/structure/swing_structure.pine) | Swing Structure | structure | pivot HH/HL/LH/LL | Dow Theory |
+| [`pine/fibonacci/auto_fibonacci.pine`](pine/fibonacci/auto_fibonacci.pine) | Auto Fibonacci | fibonacci | retracement/extension + zona emas | Fibonacci (1202) |
+| [`pine/signals/confluence_pro.pine`](pine/signals/confluence_pro.pine) | Confluence Pro | signal | gabungan 9 faktor | Wilder (1978), Appel (1979), Fibonacci (1202) |
 
 ---
 
 ## Detail
 
+### EMA Trend
+
+`pine/trend/ema_trend.pine` — Pine v6, overlay.
+
+EMA fast/slow/macro + slope EMA macro. Bias dihitung dari 3 syarat (fast > slow,
+close > macro, slope > 0): semua terpenuhi = **BULL**, tidak ada yang terpenuhi =
+**BEAR**, selain itu **MIXED**. Alert memakai state + transisi, bukan crossing mentah.
+
+### DMI / ADX
+
+`pine/trend/dmi_adx.pine` — Pine v6, pane terpisah.
+
+`DI+` vs `DI-` menunjukkan arah, `ADX` menunjukkan kekuatan. `ADX >= 20` = trend,
+`>= 25` = trend kuat, di bawahnya = chop (hindari sinyal trend-following).
+
+### RSI Pro
+
+`pine/momentum/rsi.pine` — Pine v6, pane terpisah.
+
+RSI Wilder. `50` dipakai sebagai batas bull/bear (bukan cuma 70/30), karena di
+trend kuat RSI bisa lama di zona overbought/oversold.
+
+### MACD Pro
+
+`pine/momentum/macd.pine` — Pine v6, pane terpisah.
+
+MACD Appel 12/26/9. State momentum: `MACD > signal` dan histogram naik = bull,
+sebaliknya bear. Histogram lebih awal dari cross, tapi lebih berisik.
+
+### ATR Pro
+
+`pine/volatility/atr.pine` — Pine v6, pane terpisah.
+
+ATR Wilder + rata-rata ATR. `ATR / SMA(ATR, m) > 1.15` = volatilitas memuai
+(breakout / news), `< 0.85` = menyusut (konsolidasi).
+
+### Swing Structure
+
+`pine/structure/swing_structure.pine` — Pine v6, overlay.
+
+Pivot high/low (left/right bars), label `HH/HL/LH/LL` di bar pivot, dan
+`structScore` dari -2 (LH+LL, bearish) sampai +2 (HH+HL, bullish). Pivot baru
+dikonfirmasi `pivR` bar kemudian, jadi selalu telat.
+
+### Auto Fibonacci
+
+`pine/fibonacci/auto_fibonacci.pine` — Pine v6, overlay.
+
+SwingHigh/SwingLow diambil dari **satu window** via `ta.highestbars` /
+`ta.lowestbars` — menjamin `fibHi > fibLo`. Rate level:
+
+```
+r = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618 }
+```
+
+`r > 1.0` = extension, `0.382 .. 0.618` = zona emas. Label reaksi candle muncul
+kalau close berada dalam `x ATR` dari level kunci (0.382 / 0.5 / 0.618).
+
 ### Confluence Pro
 
 `pine/signals/confluence_pro.pine` — Pine v6, overlay.
+
+Indikator gabungan (satu-satunya untuk trading): menggabungkan EMA, MACD, RSI,
+DMI/ADX, ATR, struktur swing, Fibonacci, dan bias HTF jadi skor konfluensi.
 
 Indikator ini market-agnostic: bisa dipakai di saham Indonesia (IDX),
 saham AS (US), crypto spot, crypto future, dan XAUUSD.

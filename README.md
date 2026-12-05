@@ -19,18 +19,34 @@ matematika yang ditulis eksplisit dan dirujuk ke sumber aslinya, bukan karangan.
 
 ```
 .
-├── pine/                        # source Pine Script
-│   └── signals/                 # indikator gabungan / sistem sinyal
+├── pine/
+│   ├── trend/                    # arah & kekuatan tren
+│   │   ├── ema_trend.pine
+│   │   └── dmi_adx.pine
+│   ├── momentum/                 # kecepatan/perubahan harga
+│   │   ├── rsi.pine
+│   │   └── macd.pine
+│   ├── volatility/               # rentang/lebar harga
+│   │   └── atr.pine
+│   ├── structure/                # swing & struktur pasar
+│   │   └── swing_structure.pine
+│   ├── fibonacci/                # retracement & extension
+│   │   └── auto_fibonacci.pine
+│   └── signals/                  # indikator gabungan
 │       └── confluence_pro.pine
-├── templates/                   # template indikator baru
-├── docs/                        # rumus, referensi, catatan desain
-├── tools/                       # cek & validasi
+├── templates/                    # template indikator baru
+│   └── indicator.pine
+├── docs/                         # rumus, referensi, catatan desain
+├── tools/                        # cek & validasi
 └── README.md
 ```
 
-Folder kategori baru (`trend/`, `momentum/`, `volatility/`, `structure/`,
-`fibonacci/`, `lib/`) dibuat **saat indikator pertamanya ditambahkan** —
-jangan commit folder kosong.
+Indikator komponen dipisah per kategori dan bisa dipakai sendiri di TradingView.
+`pine/signals/confluence_pro.pine` adalah **satu-satunya indikator gabungan**
+yang menggabungkan semua komponen untuk dipakai trading.
+
+Folder kategori baru dibuat saat indikator pertamanya ditambahkan — jangan
+commit folder kosong.
 
 ## Kategori
 
