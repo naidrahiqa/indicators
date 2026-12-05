@@ -341,9 +341,22 @@ bearScore = sum(f_i for i = 1..N that align with selling)
 wantLong  = bullScore >= minScore and bearScore < minScore
 wantShort = bearScore >= minScore and bullScore < minScore
 
-// TRANSITION — only 1 signal per state change (raw state)
-rawLong  = wantLong  and not wantLong[1]
-rawShort = wantShort and not wantShort[1]
+// MODE A · CONFIRMED TREND — 1 signal per state change, full score (latest)
+confLong  = wantLong  and not wantLong[1]
+confShort = wantShort and not wantShort[1]
+
+// MODE B · PULLBACK (default) — price comes back to the fast EMA inside a trend,
+// then closes back in the trend direction. One score point less is enough because
+// the entry is already located at the EMA instead of at the breakout extreme.
+pullLong  = EMA_f > EMA_s and close > EMA_m and ADX >= ADX_min and hist > hist[1]
+            and bullScore >= minScore - 1
+            and low <= EMA_f + 0.25*ATR and close > EMA_f
+pullShort = EMA_f < EMA_s and close < EMA_m and ADX >= ADX_min and hist < hist[1]
+            and bearScore >= minScore - 1
+            and high >= EMA_f - 0.25*ATR and close < EMA_f
+
+rawLong  = entryMode == pullback ? pullLong  : confLong
+rawShort = entryMode == pullback ? pullShort : confShort
 
 // LOCATION FILTER — do not chase the end of a move
 chaseLong  = close > EMA_fast + k_chase * ATR      // buying too far above the fast EMA
@@ -358,9 +371,21 @@ shortEntry = barstate.isconfirmed and coolOk and rawShort and not chaseShort
 ```
 
 Because every trend factor (EMA, MACD, RSI, structure, HTF) is lagging, a signal
-by definition arrives *after* the move has started. The anti-chase filter at
-least stops the system from entering at the very extreme (selling the low,
-buying the high), and the cooldown stops signal piles when the market chops.
+by definition arrives *after* the move has started. Three things reduce that lag
+without turning the tool into a predictor:
+
+1. **Pullback mode** enters where the price meets the fast EMA instead of waiting
+   for the full score — the fill is closer to the swing, not at the breakout
+   extreme.
+2. **Anti-chase** refuses entries that are already stretched `k_chase x ATR`
+   away from the fast EMA in the trade direction (selling the low, buying the
+   high).
+3. **Cooldown** stops signal piles when the market chops.
+
+The score threshold, ADX minimum, SL, RR, hold and anti-chase distance come from
+the market preset (IDX / US / CRYPTO / XAU) when `usePreset` is on — see
+[`docs/INDICATORS.md`](INDICATORS.md) for the table. Prices are all expressed in
+ATR or in bars, so the values are scale-free across instruments.
 
 The factors use the component formulas above: EMA + slope, MACD, RSI, DMI/ADX,
 ATR, swing structure, Fibonacci, and HTF bias.

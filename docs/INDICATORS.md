@@ -117,14 +117,30 @@ longEntry = wantLong and not wantLong[1]     // transition, not an event
 `wantLong` and `wantShort` are mutually exclusive → they never collide on the
 same bar, and there is only 1 signal per state change → signals do not pile up.
 
-Three extra filters keep the markers from firing late:
+**Entry modes (`entryMode`):**
+
+```
+// A) Confirmed trend — full score, 1 signal per state change (latest)
+confLong = wantLong and not wantLong[1]
+
+// B) Pullback (default) — buy the dip into the fast EMA inside a trend
+pullLong = EMA21 > EMA50 and close > EMA200 and ADX >= ADX_min and hist rising
+           and bullScore >= minScore - 1
+           and low <= EMA21 + 0.25*ATR and close > EMA21
+```
+
+Mode B fires **earlier** because the entry is located at the fast EMA instead of
+waiting for the full confluence to stack up — the price is better, at the cost of
+slightly more signals. Mode A is the conservative one (fewer, later signals).
+
+Both modes then go through the same filters:
 
 ```
 chaseLong  = useChase and close > EMA_fast + chaseAtr * ATR     // no buying the top
 chaseShort = useChase and close < EMA_fast - chaseAtr * ATR     // no selling the bottom
 coolOk     = bar_index - lastExitBar >= coolBars                // pause after an exit
-longEntry  = barstate.isconfirmed and coolOk and wantLong  and not wantLong[1]  and not chaseLong
-shortEntry = barstate.isconfirmed and coolOk and wantShort and not wantShort[1] and not chaseShort
+longEntry  = barstate.isconfirmed and coolOk and rawLong  and not chaseLong
+shortEntry = barstate.isconfirmed and coolOk and rawShort and not chaseShort
 ```
 
 - **Anti-chase** (`useChase`, default on, `chaseAtr` default `1.0`): the entry is
@@ -134,6 +150,29 @@ shortEntry = barstate.isconfirmed and coolOk and wantShort and not wantShort[1] 
   entry for `coolBars` bars — prevents back-to-back signals when the market chops.
 - **Bar confirmation**: signals are only evaluated on closed bars
   (`barstate.isconfirmed`), so realtime markers do not change mid-bar.
+
+**Market presets (`presetIn` / `usePreset`):** one set of defaults cannot fit
+every market — crypto is far noisier, IDX stocks are thin and gap-prone. With
+`usePreset` on (default), these values come from the preset instead of the manual
+inputs. `Auto` detects the preset from the symbol: ticker ends with `.JK` → IDX,
+`syminfo.type == "crypto"` → CRYPTO, ticker contains `XAU` → XAU, otherwise US.
+
+| Preset | minScore | ADX min | SL (ATR) | RR | max hold | anti-chase (ATR) |
+|---|---|---|---|---|---|---|
+| IDX | 5 | 18 | 2.0 | 2.0 | 40 | 1.0 |
+| US | 5 | 20 | 1.5 | 2.0 | 60 | 1.0 |
+| CRYPTO | 6 | 22 | 2.0 | 2.0 | 80 | 1.5 |
+| XAU | 5 | 20 | 1.5 | 2.0 | 60 | 1.0 |
+
+Presets are a starting point, not an optimisation result. Turn `usePreset` off to
+use the manual inputs, and always re-check on the instrument and timeframe you
+trade.
+
+**Dashboard:** `Posisi dashboard` (any of the 9 table positions) and
+`Ukuran teks dashboard` (`tiny` / `small` / `normal`) are inputs, so the table can
+be moved out of the candles on any chart or screen size. The header shows the
+active preset and timeframe, and row 12 shows the active entry mode (`PB` =
+pullback, `TREN` = confirmed).
 
 **Position management:** ATR-based SL/TP (default `1.5 ATR`, RR `2.0`),
 breakeven after `1.0 ATR` (effective from the next bar), hold limit `60` bars,

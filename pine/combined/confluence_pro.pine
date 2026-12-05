@@ -38,8 +38,10 @@
 //   * Pivot struktur butuh `right bars` untuk konfirmasi -> selalu telat.
 //   * Fibonacci HANYA level minat, bukan support/resistance yang dijamin.
 //     Harus dikonfirmasi reaksi candle.
-//   * Sinyal tetap trend-following: walaupun ada filter anti-chase, entry selalu
-//     terjadi SETELAH gerakan mulai. Jangan harap dapat harga paling bawah.
+//   * Sinyal tetap trend-following: walau ada pullback + anti-chase, entry selalu
+//     terjadi SETELAH arah ditentukan. Jangan harap dapat harga paling bawah.
+//   * Preset pasar itu titik awal, bukan hasil optimasi. Selalu cek ulang di
+//     instrumen dan timeframe yang dipakai sebelum dipakai untuk uang nyata.
 //   * Statistik trade di dashboard itu PERKIRAAN: exit dicatat di harga SL/TP,
 //     tapi SL & TP yang kena di bar yang sama dihitung loss (urutan intrabar
 //     tidak diketahui). Tidak ada komisi/slippage.
@@ -60,10 +62,26 @@
 //   1.3  2026-12-05  akurasi sinyal: filter anti-chase (jarak close ke EMA fast
 //                    dalam ATR), jeda antar entry setelah exit, sinyal hanya di
 //                    bar yang sudah tutup, exit breakeven dipisah dari loss
+//   1.4  2026-12-05  universal: preset per pasar (IDX/US/CRYPTO/XAU, auto dari
+//                    simbol) untuk skor min, ADX, SL, RR, hold, anti-chase;
+//                    mode entry Pullback (entry di EMA fast, lebih awal) vs
+//                    Konfirmasi tren; posisi & ukuran teks dashboard jadi input
 // ============================================================================
 
 indicator("Confluence Pro", "ConfluencePro", overlay = true,
      max_labels_count = 500, max_lines_count = 100, max_boxes_count = 50)
+
+// ===========================================================================
+// 0) PRESET PASAR
+// ===========================================================================
+// Satu set default untuk semua instrumen tidak masuk akal: crypto jauh lebih
+// berisik, saham IDX likuiditasnya tipis dan rawan gap. Preset menyesuaikan
+// ambang skor / ADX / SL / RR / hold / anti-chase ke karakter pasarnya.
+gP        = "0 · PRESET PASAR"
+presetIn  = input.string("Auto", "Preset", options = ["Auto", "IDX", "US", "CRYPTO", "XAU"], group = gP,
+     tooltip = "Auto mendeteksi dari simbol: .JK -> IDX, type crypto -> CRYPTO, ada XAU -> XAU, sisanya US.")
+usePreset = input.bool(true, "Ikuti preset", group = gP,
+     tooltip = "Kalau aktif, skor min / ADX min / SL / RR / hold / batas anti-chase diambil dari preset. Input manual di grup lain diabaikan.")
 
 // ===========================================================================
 // A) TREN
@@ -150,6 +168,9 @@ maxHold   = input.int(60, "Maksimal hold (bar)", minval = 5, group = gEx)
 useChase  = input.bool(true, "Filter anti-chase (jangan entry di ujung gerakan)", group = gEx,
      tooltip = "Entry dibatalkan kalau close sudah lebih dari X ATR di luar EMA fast searah trade. Mencegah jual di dasar dan beli di puncak gerakan.")
 chaseAtr  = input.float(1.0, "Batas jarak dari EMA fast (x ATR)", step = 0.1, minval = 0.1, group = gEx)
+entryMode = input.string("Pullback (lebih awal)", "Mode entry",
+     options = ["Pullback (lebih awal)", "Konfirmasi tren"], group = gEx,
+     tooltip = "Pullback: entry saat harga menyentuh EMA fast lalu ditutup kembali searah tren, cukup skor N-1. Konfirmasi tren: tunggu skor penuh (lebih telat, sinyal lebih sedikit).")
 coolBars  = input.int(3, "Jeda minimum antar entry (bar)", minval = 0, group = gEx,
      tooltip = "Setelah posisi ditutup, tunggu sekian bar sebelum boleh entry lagi. Mencegah sinyal beruntun saat market bolak-balik.")
 
@@ -160,6 +181,37 @@ gV        = "I · Tampilan"
 showEma   = input.bool(true, "Gambar EMA",            group = gV)
 showSLTP  = input.bool(true, "Garis Entry / SL / TP", group = gV)
 showTable = input.bool(true, "Dashboard detail",      group = gV)
+dashPosIn  = input.string(position.top_right, "Posisi dashboard",
+     options = [position.top_left, position.top_center, position.top_right,
+                position.middle_left, position.middle_center, position.middle_right,
+                position.bottom_left, position.bottom_center, position.bottom_right], group = gV)
+dashSizeIn = input.string(size.small, "Ukuran teks dashboard",
+     options = [size.tiny, size.small, size.normal], group = gV)
+
+// ===========================================================================
+// NILAI EFEKTIF — preset pasar (kalau usePreset mati, pakai input manual)
+// ===========================================================================
+autoKey = str.contains(syminfo.ticker, ".JK") ? "IDX" :
+     syminfo.type == "crypto" ? "CRYPTO" :
+     str.contains(str.upper(syminfo.tickerid), "XAU") ? "XAU" : "US"
+presetKey = presetIn == "Auto" ? autoKey : presetIn
+
+// CRYPTO: berisik -> ambang skor & ADX lebih tinggi, SL lebih lebar, hold lebih panjang
+// IDX   : likuiditas tipis + gap -> SL lebih lebar, hold lebih pendek, ADX lebih longgar
+// US / XAU: default (pasar paling likuid)
+pMinScore = presetKey == "CRYPTO" ? 6 : 5
+pAdxMin   = presetKey == "CRYPTO" ? 22.0 : presetKey == "IDX" ? 18.0 : 20.0
+pSlMult   = presetKey == "CRYPTO" ? 2.0 : presetKey == "IDX" ? 2.0 : 1.5
+pRR       = 2.0
+pHold     = presetKey == "CRYPTO" ? 80 : presetKey == "IDX" ? 40 : 60
+pChase    = presetKey == "CRYPTO" ? 1.5 : 1.0
+
+eMinScore = usePreset ? pMinScore : minScore
+eAdxMin   = usePreset ? pAdxMin   : adxMin
+eSlMult   = usePreset ? pSlMult   : slMult
+eRR       = usePreset ? pRR       : rr
+eMaxHold  = usePreset ? pHold     : maxHold
+eChaseAtr = usePreset ? pChase    : chaseAtr
 
 // ===========================================================================
 // HITUNGAN DASAR
@@ -185,7 +237,7 @@ volExp = atrAvg > 0 and atr > atrAvg * volExpMult
 volCon = atrAvg > 0 and atr < atrAvg * volConMult
 
 [diP, diM, adx] = ta.dmi(diLen, adxLen)
-trending = adx >= adxMin                   // pasar TREND, bukan chop
+trending = adx >= eAdxMin                  // pasar TREND, bukan chop
 strong   = adx >= adxMax
 diBull   = diP > diM
 
@@ -330,21 +382,35 @@ bearScore = (f1S ? 1 : 0) + (f2S ? 1 : 0) + (f3S ? 1 : 0) + (f4S ? 1 : 0) +
 
 // faktor yang aktif: 7 selalu ada + struktur + HTF (masing-masing opsional)
 maxFactors  = 7 + (useStruct ? 1 : 0) + (useHTF ? 1 : 0)
-effMinScore = math.min(minScore, maxFactors)
+effMinScore = math.min(eMinScore, maxFactors)
 
 // STATE: harus lolos ambang DAN tidak ada pihak lawan yang juga lolos
 wantLong  = bullScore >= effMinScore and bearScore <  effMinScore
 wantShort = bearScore >= effMinScore and bullScore <  effMinScore
 
-// TRANSISI: hanya 1 sinyal per perubahan state -> tidak numpuk
-rawLong  = wantLong  and not wantLong[1]
-rawShort = wantShort and not wantShort[1]
+// TRIGGER — dua mode
+// 1) Konfirmasi tren: 1 sinyal per perubahan state (paling telat)
+confLong  = wantLong  and not wantLong[1]
+confShort = wantShort and not wantShort[1]
+
+// 2) Pullback: di tengah tren, harga datang ke EMA fast lalu ditutup kembali
+//    searah. Skor cukup satu di bawah ambang penuh karena lokasi entry-nya
+//    sudah bagus (beli di pullback, bukan mengejar breakout).
+pullTol = 0.25                                        // toleransi sentuhan EMA fast (x ATR)
+pullLong  = emaF > emaS and close > emaM and trending and histUp and
+              bullScore >= eMinScore - 1 and low <= emaF + pullTol * atr and close > emaF
+pullShort = emaF < emaS and close < emaM and trending and not histUp and
+              bearScore >= eMinScore - 1 and high >= emaF - pullTol * atr and close < emaF
+
+usePull  = entryMode == "Pullback (lebih awal)"
+rawLong  = usePull ? pullLong  : confLong
+rawShort = usePull ? pullShort : confShort
 
 // FILTER LOKASI (anti-chase): harga sudah terlalu jauh dari EMA fast searah trade?
 // Long yang mengejar harga mahal / short di dasar gerakan adalah sumber sinyal
 // telat, jadi entry-nya dibatalkan.
-chaseLong  = useChase and close > emaF + chaseAtr * atr
-chaseShort = useChase and close < emaF - chaseAtr * atr
+chaseLong  = useChase and close > emaF + eChaseAtr * atr
+chaseShort = useChase and close < emaF - eChaseAtr * atr
 
 // JEDA: setelah exit, tunggu `coolBars` bar sebelum boleh entry lagi
 var int lastExitBar = na
@@ -382,7 +448,7 @@ if pos != 0
 
     bool hitSL = pos == 1 ? low  <= posSL : high >= posSL
     bool hitTP = pos == 1 ? high >= posTP : low  <= posTP
-    bool timeout = barsHeld >= maxHold
+    bool timeout = barsHeld >= eMaxHold
     bool flip  = (pos ==  1 and shortEntry) or (pos == -1 and longEntry)
 
     if hitSL or hitTP or timeout or flip
@@ -413,16 +479,16 @@ if pos == 0
     if longEntry
         pos      := 1
         posEntry := close
-        posSL    := close - slMult * atr
-        posTP    := close + slMult * atr * rr
+        posSL    := close - eSlMult * atr
+        posTP    := close + eSlMult * atr * eRR
         entryBar := bar_index
         barsHeld := 0
         openedLong := true
     else if shortEntry
         pos      := -1
         posEntry := close
-        posSL    := close + slMult * atr
-        posTP    := close - slMult * atr * rr
+        posSL    := close + eSlMult * atr
+        posTP    := close - eSlMult * atr * eRR
         entryBar := bar_index
         barsHeld := 0
         openedShort := true
@@ -591,21 +657,21 @@ color dashHd  = color.new(color.navy, 10)
 
 // satu baris dashboard: label | nilai | angka
 dashRow(table t, int r, string a, string b, string c, color bc, color cc) =>
-    table.cell(t, 0, r, a, bgcolor = dashBg, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
-    table.cell(t, 1, r, b, bgcolor = dashBg, text_color = bc,        text_size = size.small, text_halign = text.align_center)
-    table.cell(t, 2, r, c, bgcolor = dashBg, text_color = cc,        text_size = size.small, text_halign = text.align_right)
+    table.cell(t, 0, r, a, bgcolor = dashBg, text_color = color.silver, text_size = dashSizeIn, text_halign = text.align_left)
+    table.cell(t, 1, r, b, bgcolor = dashBg, text_color = bc,           text_size = dashSizeIn, text_halign = text.align_center)
+    table.cell(t, 2, r, c, bgcolor = dashBg, text_color = cc,           text_size = dashSizeIn, text_halign = text.align_right)
 
-var table dash = table.new(position.top_right, 3, 18, border_width = 1,
+var table dash = table.new(dashPosIn, 3, 18, border_width = 1,
      frame_color = color.new(color.gray, 60), border_color = color.new(color.gray, 70), frame_width = 1)
 
 if showTable and barstate.islast
-    table.cell(dash, 0, 0, "CONFLUENCE PRO", bgcolor = dashHd, text_color = color.white, text_size = size.small, text_halign = text.align_left)
-    table.cell(dash, 1, 0, timeframe.period, bgcolor = dashHd, text_color = color.white, text_size = size.small)
-    table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = dashHd, text_color = color.yellow, text_size = size.small, text_halign = text.align_right)
+    table.cell(dash, 0, 0, "CONFLUENCE PRO", bgcolor = dashHd, text_color = color.white, text_size = dashSizeIn, text_halign = text.align_left)
+    table.cell(dash, 1, 0, presetKey + " " + timeframe.period, bgcolor = dashHd, text_color = color.white, text_size = dashSizeIn)
+    table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = dashHd, text_color = color.yellow, text_size = dashSizeIn, text_halign = text.align_right)
 
     // 1 Regime
-    regime  = adx >= adxMax ? "TREND KUAT" : adx >= adxMin ? "TREND" : "CHOP / SIDEWAYS"
-    regimeC = adx >= adxMax ? color.lime : adx >= adxMin ? color.green : color.red
+    regime  = adx >= adxMax ? "TREND KUAT" : adx >= eAdxMin ? "TREND" : "CHOP / SIDEWAYS"
+    regimeC = adx >= adxMax ? color.lime : adx >= eAdxMin ? color.green : color.red
     dashRow(dash, 1, "Regime (ADX)", regime, str.tostring(adx, "#.#"), regimeC, regimeC)
 
     // 2 Tren EMA
@@ -660,7 +726,7 @@ if showTable and barstate.islast
          "", color.orange, color.gray)
 
     // 12 Posisi harga vs fib
-    dashRow(dash, 12, "Harga vs Fib", posTxt, "", posCol, color.gray)
+    dashRow(dash, 12, "Harga vs Fib" + (usePull ? " · PB" : " · TREN"), posTxt, "", posCol, color.gray)
 
     // 13 Skor
     dashRow(dash, 13, "Skor BULL / BEAR",
@@ -684,8 +750,8 @@ if showTable and barstate.islast
          color.silver, not na(winRate) and winRate >= 50 ? color.green : color.red)
 
     // 17 Catatan
-    note = pos != 0 ? "hold " + str.tostring(barsHeld) + "/" + str.tostring(maxHold) + " bar" :
-         adx < adxMin ? "ADX rendah, tunggu" :
+    note = pos != 0 ? "hold " + str.tostring(barsHeld) + "/" + str.tostring(eMaxHold) + " bar" :
+         adx < eAdxMin ? "ADX rendah, tunggu" :
          volExp ? "Volatilitas memuai" :
          inGolden ? "Di zona emas fib" : "Menunggu konfluensi"
     dashRow(dash, 17, "Catatan", note, "", color.silver, color.gray)
