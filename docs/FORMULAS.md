@@ -19,6 +19,21 @@ Catatan pemakaian / jebakan:
 
 ---
 
+## Peta indikator komponen -> rumus
+
+| Indikator | File | Bagian rumus |
+|---|---|---|
+| EMA Trend | `pine/trend/ema_trend.pine` | EMA, Slope |
+| DMI / ADX | `pine/trend/dmi_adx.pine` | DMI / ADX |
+| RSI Pro | `pine/momentum/rsi.pine` | RSI |
+| MACD Pro | `pine/momentum/macd.pine` | MACD |
+| ATR Pro | `pine/volatility/atr.pine` | ATR |
+| Swing Structure | `pine/structure/swing_structure.pine` | Struktur pasar |
+| Auto Fibonacci | `pine/fibonacci/auto_fibonacci.pine` | Fibonacci Retracement |
+| Confluence Pro | `pine/signals/confluence_pro.pine` | Konfluensi + semua bagian di atas |
+
+---
+
 ## EMA — Exponential Moving Average
 
 **Rujukan:** standar technical analysis (exponential smoothing).
@@ -33,6 +48,21 @@ EMA_t = alpha * P_t + (1 - alpha) * EMA_{t-1}
 - EMA lebih responsif dari SMA karena bobot eksponensial yang menurun.
 - **Jebakan:** EMA selalu *lagging*. Dia bagus untuk filter arah, bukan untuk
   memprediksi pembalikan.
+
+### Bias tren (`pine/trend/ema_trend.pine`)
+
+```
+trendUp = EMA_fast > EMA_slow
+aboveM  = close > EMA_macro
+slopeUp = slope(EMA_macro) > 0
+
+scoreUp = trendUp + aboveM + slopeUp        // 0..3
+BULL    = scoreUp == 3
+BEAR    = scoreUp == 0
+MIXED   = selain itu
+```
+
+Alert hanya saat bias berpindah (state + transisi), bukan tiap bar.
 
 ---
 
@@ -51,7 +81,8 @@ belakang. Selisih nilai sekarang dengan satu bar sebelumnya = kemiringan
 
 - **Kenapa bukan `ta.slope`?** Pine v6 tidak punya fungsi itu. `ta.linreg`
   adalah built-in resmi, jadi slope dihitung dari selisihnya.
-- Dipakai di Confluence Pro untuk `slopeM` (slope EMA macro).
+- Dipakai di `pine/trend/ema_trend.pine` (`slopeMacro`) dan Confluence Pro
+  (`slopeM`, slope EMA macro).
 - **Jebakan:** `slopeLen` terlalu kecil = slope goyang dan balik arah tiap bar.
   Ini pengukur arah/kecepatan, bukan sinyal entry.
 
@@ -92,6 +123,15 @@ RSI     = 100 - 100 / (1 + RS)
 - **Jebakan:** di tren kuat, RSI bisa "overbought" lama sekali. Jangan pakai
   RSI tunggal sebagai sinyal jual di uptrend.
 
+### State momentum (`pine/momentum/rsi.pine`)
+
+```
+bull = RSI > 50 dan RSI_t > RSI_{t-1}
+bear = RSI < 50 dan RSI_t < RSI_{t-1}
+```
+
+50 adalah batas bull/bear yang dipakai indikator; 70/30 hanya zona visual.
+
 ---
 
 ## MACD — Moving Average Convergence Divergence
@@ -112,6 +152,13 @@ Default klasik: fast 12, slow 26, signal 9.
   daripada cross.
 - **Jebakan:** cross MACD di market *chop* akan berulang banyak kali.
   Filter dengan ADX atau struktur swing.
+
+### State momentum (`pine/momentum/macd.pine`)
+
+```
+momUp = MACD > Signal dan Hist_t > Hist_{t-1}
+momDn = MACD < Signal dan Hist_t < Hist_{t-1}
+```
 
 ---
 
@@ -134,6 +181,16 @@ Dipakai untuk:
 **Kenapa ATR, bukan persentase tetap?** Karena emas dan saham punya volatilitas
 yang beda order of magnitude. Angka tetap = SL terlalu rapat di satu instrumen,
 terlalu lebar di instrumen lain.
+
+### Regime volatilitas (`pine/volatility/atr.pine`)
+
+```
+ratio  = ATR / SMA(ATR, m)
+volExp = ratio > expMult        // default 1.15
+volCon = ratio < conMult        // default 0.85
+```
+
+`expMult` dan `conMult` keluar lewat input, bukan angka mati.
 
 ---
 
@@ -160,6 +217,15 @@ ADX = RMA(DX, n)
 
 **Ini filter paling berguna** untuk mencegah sinyal numpuk di market sideways.
 
+### State arah & regime (`pine/trend/dmi_adx.pine`)
+
+```
+trending = ADX >= adxMin        // default 20
+strong   = ADX >= adxMax        // default 25
+wantBull = trending dan DI+ > DI-
+wantBear = trending dan DI- > DI+
+```
+
 ---
 
 ## Fibonacci Retracement
@@ -174,7 +240,9 @@ r = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0,
       1.272, 1.618 }        // >1.0 = extension
 ```
 
-Setiap indikator yang memakai level ini harus memakai **satu set yang sama** (Confluence Pro mendefinisinya sekali di kode).
+Setiap indikator yang memakai level ini harus memakai **satu set yang sama**
+(`pine/fibonacci/auto_fibonacci.pine` dan `pine/signals/confluence_pro.pine`
+mendefinisikannya sekali di kode).
 
 Asal-usul angkanya:
 
@@ -213,6 +281,19 @@ loIdx > hiIdx  →  low lebih tua dari high  →  LEG NAIK   (cari support)
 hiIdx > loIdx  →  high lebih tua dari low  →  LEG TURUN  (cari resistance)
 ```
 
+### Reaksi candle di level (`pine/fibonacci/auto_fibonacci.pine`)
+
+Label reaksi hanya dibuat kalau close dekat level kunci (0.382 / 0.5 / 0.618):
+
+```
+near    = |close - Level(r)| <= toleransi * ATR     // toleransi default 0.35
+bullRej = near dan close > open dan lowerWick  >= body dan close >= Level(r)
+bearRej = near dan close < open dan upperWick >= body dan close <= Level(r)
+```
+
+Zona emas memakai batas 0.382 .. 0.618 dari rate yang sama (`fibKey`),
+jadi tidak ada angka terpisah di kode.
+
 ---
 
 ## Struktur pasar — HH / HL / LH / LL
@@ -235,6 +316,16 @@ structScore = (HH ? 1 : 0) + (HL ? 1 : 0) - (LH ? 1 : 0) - (LL ? 1 : 0)
 **Jebakan:** pivot butuh `right bars` untuk konfirmasi, jadi selalu *lagging*
 beberapa bar. Struktur adalah **konteks**, bukan pemicu entry.
 
+### Pivot yang dipakai (`pine/structure/swing_structure.pine`)
+
+```
+pivotHigh = high[pivR] == max(high[0 .. pivL + pivR])   // konfirmasi pivR bar kemudian
+pivotLow  = low[pivR]  == min(low[0 .. pivL + pivR])
+```
+
+Label HH/HL/LH/LL digambar mundur di bar pivot (`bar_index - pivR`), karena
+pivot baru terdeteksi setelah `pivR` bar.
+
 ---
 
 ## Konfluensi (skor multi-faktor)
@@ -253,6 +344,9 @@ wantShort = bearScore >= minScore and bullScore < minScore
 longEntry  = wantLong  and not wantLong[1]
 shortEntry = wantShort and not wantShort[1]
 ```
+
+Faktor-faktornya memakai rumus komponen di atas: EMA + slope, MACD, RSI,
+DMI/ADX, ATR, struktur swing, Fibonacci, dan bias HTF.
 
 **Kenapa state + transisi, bukan `crossover` mentah?**
 
