@@ -18,7 +18,7 @@ matematika yang ditulis eksplisit dan dirujuk ke sumber aslinya, bukan karangan.
 ## Struktur
 
 ```
-indicators/
+.
 ├── pine/                  # source Pine Script, dikelompokkan per kategori
 │   ├── trend/             # EMA, SMA, SuperTrend, Ichimoku, ...
 │   ├── momentum/          # RSI, MACD, Stochastic, CCI, ...
