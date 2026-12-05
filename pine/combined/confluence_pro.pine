@@ -556,116 +556,111 @@ if showStruct
 // ===========================================================================
 // DASHBOARD DETAIL
 // ===========================================================================
-var table dash = table.new(position.top_right, 3, 17, border_width = 1)
+// latar sel: dashboard harus solid supaya tidak menimpa candle/label
+color dashBg  = color.new(color.black, 15)
+color dashHd  = color.new(color.navy, 10)
+
+// satu baris dashboard: label | nilai | angka
+dashRow(table t, int r, string a, string b, string c, color bc, color cc) =>
+    table.cell(t, 0, r, a, bgcolor = dashBg, text_color = color.silver, text_size = size.small, text_halign = text.align_left)
+    table.cell(t, 1, r, b, bgcolor = dashBg, text_color = bc,        text_size = size.small, text_halign = text.align_center)
+    table.cell(t, 2, r, c, bgcolor = dashBg, text_color = cc,        text_size = size.small, text_halign = text.align_right)
+
+var table dash = table.new(position.top_right, 3, 18, border_width = 1,
+     frame_color = color.new(color.gray, 60), border_color = color.new(color.gray, 70), frame_width = 1)
 
 if showTable and barstate.islast
-    table.cell(dash, 0, 0, "CONFLUENCE PRO", bgcolor = color.new(color.navy, 15), text_color = color.white)
-    table.cell(dash, 1, 0, timeframe.period,            bgcolor = color.new(color.navy, 15), text_color = color.white)
-    table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = color.new(color.navy, 15), text_color = color.yellow)
+    table.cell(dash, 0, 0, "CONFLUENCE PRO", bgcolor = dashHd, text_color = color.white, text_size = size.small, text_halign = text.align_left)
+    table.cell(dash, 1, 0, timeframe.period, bgcolor = dashHd, text_color = color.white, text_size = size.small)
+    table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = dashHd, text_color = color.yellow, text_size = size.small, text_halign = text.align_right)
 
     // 1 Regime
-    regime = adx >= adxMax ? "TREND KUAT" : adx >= adxMin ? "TREND" : "CHOP / SIDEWAYS"
+    regime  = adx >= adxMax ? "TREND KUAT" : adx >= adxMin ? "TREND" : "CHOP / SIDEWAYS"
     regimeC = adx >= adxMax ? color.lime : adx >= adxMin ? color.green : color.red
-    table.cell(dash, 0, 1, "Regime (ADX)")
-    table.cell(dash, 1, 1, regime, text_color = regimeC)
-    table.cell(dash, 2, 1, str.tostring(adx, "#.#"), text_color = regimeC)
+    dashRow(dash, 1, "Regime (ADX)", regime, str.tostring(adx, "#.#"), regimeC, regimeC)
 
     // 2 Tren EMA
     trendTxt = emaF > emaS ? "NAIK" : "TURUN"
-    table.cell(dash, 0, 2, "Tren EMA " + str.tostring(emaFlen) + "/" + str.tostring(emaSlen))
-    table.cell(dash, 1, 2, trendTxt, text_color = emaF > emaS ? color.green : color.red)
-    table.cell(dash, 2, 2, str.tostring(emaF - emaS, "#.##"), text_color = emaF > emaS ? color.green : color.red)
+    trendC   = emaF > emaS ? color.green : color.red
+    dashRow(dash, 2, "Tren EMA " + str.tostring(emaFlen) + "/" + str.tostring(emaSlen), trendTxt,
+         str.tostring(emaF - emaS, "#.##"), trendC, trendC)
 
     // 3 Macro
-    table.cell(dash, 0, 3, "vs EMA " + str.tostring(emaMlen))
-    table.cell(dash, 1, 3, close > emaM ? "DI ATAS" : "DI BAWAH", text_color = close > emaM ? color.green : color.red)
-    table.cell(dash, 2, 3, (slopeM > 0 ? "▲ " : "▼ ") + str.tostring(math.abs(slopeM), "#.###"),
-         text_color = slopeM > 0 ? color.green : color.red)
+    macroC = close > emaM ? color.green : color.red
+    slopeC = slopeM > 0 ? color.green : color.red
+    dashRow(dash, 3, "vs EMA " + str.tostring(emaMlen), close > emaM ? "DI ATAS" : "DI BAWAH",
+         (slopeM > 0 ? "▲ " : "▼ ") + str.tostring(math.abs(slopeM), "#.###"), macroC, slopeC)
 
     // 4 Momentum MACD
-    table.cell(dash, 0, 4, "Momentum MACD")
-    table.cell(dash, 1, 4, histUp ? "MENGUAT" : "MELEMAH", text_color = histUp ? color.green : color.red)
-    table.cell(dash, 2, 4, str.tostring(hist, "#.#####"), text_color = hist >= 0 ? color.green : color.red)
+    macdC = histUp ? color.green : color.red
+    dashRow(dash, 4, "Momentum MACD", histUp ? "MENGUAT" : "MELEMAH",
+         str.tostring(hist, "#.#####"), macdC, hist >= 0 ? color.green : color.red)
 
     // 5 Kekuatan DMI
-    table.cell(dash, 0, 5, "Kekuatan (DI+/DI-)")
-    table.cell(dash, 1, 5, diBull ? "BULL" : "BEAR", text_color = diBull ? color.green : color.red)
-    table.cell(dash, 2, 5, str.tostring(diP, "#.#") + " / " + str.tostring(diM, "#.#"),
-         text_color = diBull ? color.green : color.red)
+    diC = diBull ? color.green : color.red
+    dashRow(dash, 5, "Kekuatan (DI+/DI-)", diBull ? "BULL" : "BEAR",
+         str.tostring(diP, "#.#") + " / " + str.tostring(diM, "#.#"), diC, diC)
 
     // 6 RSI
     rsiState = rsi >= rsiOB ? "OVERBOUGHT" : rsi <= rsiOS ? "OVERSOLD" : rsi > 50 ? "BULL" : "BEAR"
-    rsiCol = rsi >= rsiOB ? color.orange : rsi <= rsiOS ? color.aqua : rsi > 50 ? color.green : color.red
-    table.cell(dash, 0, 6, "RSI (" + str.tostring(rsiLen) + ")")
-    table.cell(dash, 1, 6, rsiState, text_color = rsiCol)
-    table.cell(dash, 2, 6, str.tostring(rsi, "#.0"), text_color = rsiCol)
+    rsiCol   = rsi >= rsiOB ? color.orange : rsi <= rsiOS ? color.aqua : rsi > 50 ? color.green : color.red
+    dashRow(dash, 6, "RSI (" + str.tostring(rsiLen) + ")", rsiState, str.tostring(rsi, "#.0"), rsiCol, rsiCol)
 
     // 7 Struktur
-    table.cell(dash, 0, 7, "Struktur swing")
-    table.cell(dash, 1, 7, structTxt, text_color = structScore > 0 ? color.green : structScore < 0 ? color.red : color.gray)
-    table.cell(dash, 2, 7, structScore > 0 ? "+" + str.tostring(structScore) : str.tostring(structScore),
-         text_color = structScore > 0 ? color.green : structScore < 0 ? color.red : color.gray)
+    structC = structScore > 0 ? color.green : structScore < 0 ? color.red : color.gray
+    dashRow(dash, 7, "Struktur swing", structTxt,
+         structScore > 0 ? "+" + str.tostring(structScore) : str.tostring(structScore), structC, structC)
 
     // 8 Volatilitas
     volTxt = volExp ? "MEMUAI" : volCon ? "MENYUSUT" : "NORMAL"
     volCol = volExp ? color.orange : volCon ? color.aqua : color.silver
-    table.cell(dash, 0, 8, "Volatilitas (ATR)")
-    table.cell(dash, 1, 8, volTxt, text_color = volCol)
-    table.cell(dash, 2, 8, str.tostring(atr, "#.###") + " (" + str.tostring(volRatio, "#.##") + "x)",
-         text_color = volCol)
+    dashRow(dash, 8, "Volatilitas (ATR)", volTxt,
+         str.tostring(atr, "#.###") + " (" + str.tostring(volRatio, "#.##") + "x)", volCol, volCol)
 
     // 9 HTF
-    table.cell(dash, 0, 9, "Bias HTF " + htfTf)
-    table.cell(dash, 1, 9, useHTF ? htfTxt : "OFF",
-         text_color = not useHTF ? color.gray : htfUp ? color.green : color.red)
-    table.cell(dash, 2, 9, "")
+    htfC = not useHTF ? color.gray : htfUp ? color.green : color.red
+    dashRow(dash, 9, "Bias HTF " + htfTf, useHTF ? htfTxt : "OFF", "", htfC, color.gray)
 
     // 10 Fib arah leg
-    table.cell(dash, 0, 10, "Fib leg")
-    table.cell(dash, 1, 10, legTxt, text_color = validFib ? (isUpLeg ? color.aqua : color.orange) : color.gray)
-    table.cell(dash, 2, 10, "")
+    legC = validFib ? (isUpLeg ? color.aqua : color.orange) : color.gray
+    dashRow(dash, 10, "Fib leg", legTxt, "", legC, color.gray)
 
     // 11 Fib levels
-    table.cell(dash, 0, 11, "Fib 0.618 / 0.382")
-    table.cell(dash, 1, 11,
-         validFib ? str.tostring(fibP(0.618), "#.##") + "  /  " + str.tostring(fibP(0.382), "#.##") : "-",
-         text_color = color.orange)
-    table.cell(dash, 2, 11, "")
+    dashRow(dash, 11, "Fib 0.618 / 0.382",
+         validFib ? str.tostring(fibP(0.618), "#.##") + " / " + str.tostring(fibP(0.382), "#.##") : "-",
+         "", color.orange, color.gray)
 
     // 12 Posisi harga vs fib
-    table.cell(dash, 0, 12, "Harga vs Fib")
-    table.cell(dash, 1, 12, posTxt, text_color = posCol)
-    table.cell(dash, 2, 12, "")
+    dashRow(dash, 12, "Harga vs Fib", posTxt, "", posCol, color.gray)
 
     // 13 Skor
-    table.cell(dash, 0, 13, "Skor BULL / BEAR")
-    table.cell(dash, 1, 13, str.tostring(bullScore) + "  /  " + str.tostring(bearScore) +
-         "   (min " + str.tostring(effMinScore) + " dari " + str.tostring(maxFactors) + ")",
-         text_color = color.white)
-    table.cell(dash, 2, 13, "")
+    dashRow(dash, 13, "Skor BULL / BEAR",
+         str.tostring(bullScore) + " / " + str.tostring(bearScore),
+         "min " + str.tostring(effMinScore) + "/" + str.tostring(maxFactors), color.white, color.silver)
 
     // 14 Posisi
     posState = pos == 1 ? "LONG" : pos == -1 ? "SHORT" : "FLAT"
     posCol2  = pos == 1 ? color.green : pos == -1 ? color.red : color.gray
-    table.cell(dash, 0, 14, "Posisi")
-    table.cell(dash, 1, 14, posState, text_color = posCol2)
-    table.cell(dash, 2, 14, pos != 0 ? str.tostring(posEntry, "#.##") + " · SL " + str.tostring(posSL, "#.##") +
-         " · TP " + str.tostring(posTP, "#.##") : "", text_color = posCol2)
+    dashRow(dash, 14, "Posisi", posState, pos != 0 ? str.tostring(posEntry, "#.##") : "-", posCol2, posCol2)
 
-    // 15 Statistik (perkiraan: exit di harga SL/TP, tanpa komisi/slippage)
-    table.cell(dash, 0, 15, "Statistik trade (≈)")
-    table.cell(dash, 1, 15, str.tostring(nTrades) + " trade · " + str.tostring(nWins) + "W / " + str.tostring(nLoss) + "L")
-    table.cell(dash, 2, 15, na(winRate) ? "-" : str.tostring(winRate, "#.#") + "%",
-         text_color = not na(winRate) and winRate >= 50 ? color.green : color.red)
+    // 15 SL / TP
+    dashRow(dash, 15, "SL / TP",
+         pos != 0 ? "SL " + str.tostring(posSL, "#.##") : "-",
+         pos != 0 ? "TP " + str.tostring(posTP, "#.##") : "-", posCol2, posCol2)
 
-    // 16 Catatan
+    // 16 Statistik (perkiraan: exit di harga SL/TP, tanpa komisi/slippage)
+    dashRow(dash, 16, "Statistik (" + str.tostring(nTrades) + " trade)",
+         str.tostring(nWins) + "W / " + str.tostring(nLoss) + "L",
+         na(winRate) ? "-" : str.tostring(winRate, "#.#") + "%",
+         color.silver, not na(winRate) and winRate >= 50 ? color.green : color.red)
+
+    // 17 Catatan
     note = pos != 0 ? "hold " + str.tostring(barsHeld) + "/" + str.tostring(maxHold) + " bar" :
-         adx < adxMin ? "ADX rendah — pertimbangkan tunggu" :
-         volExp ? "Volatilitas memuai — hati-hati SL melebar" :
-         inGolden ? "Harga di zona emas fib — tunggu reaksi" : "Menunggu konfluensi"
-    table.cell(dash, 0, 16, "Catatan")
-    table.cell(dash, 1, 16, note, text_color = color.silver)
-    table.cell(dash, 2, 16, "")
+         adx < adxMin ? "ADX rendah, tunggu" :
+         volExp ? "Volatilitas memuai" :
+         inGolden ? "Di zona emas fib" : "Menunggu konfluensi"
+    dashRow(dash, 17, "Catatan", note, "", color.silver, color.gray)
+
 
 // ===========================================================================
 // ALERT
