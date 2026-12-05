@@ -1,8 +1,11 @@
-// @ Nairdraha
+// @author: Naidrahiqa
 //@version=6
 // ============================================================================
-//  GOLD CONFLUENCE PRO
+//  CONFLUENCE PRO
 //  Trend + Momentum + Strength + Structure + Volatility + Fibonacci + HTF
+//
+//  Bisa dipakai di: saham Indonesia (IDX), saham AS (US),
+//     crypto spot, crypto future, XAUUSD.
 //
 //  ── RUMUS (definisi baku / paper asli) ───────────────────────────────────
 //   EMA     : alpha = 2/(n+1);  EMA_t = alpha*P_t + (1-alpha)*EMA_{t-1}
@@ -15,6 +18,9 @@
 //   FIB     : Level = SwingLow + r*(SwingHigh - SwingLow)
 //             r = 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618
 //             0.618 = phi-1 (Golden Ratio, Leonardo of Pisa, Liber Abaci 1202)
+//   SLOPE   : slope_t = linreg(EMA_macro, n, 0) - linreg(EMA_macro, n, 1)
+//             (Pine v6 tidak punya ta.slope; ini slope garis regresi per bar)
+//   HTF     : bias = EMA_fast(HTF) > EMA_slow(HTF) -> faktor skor ke-9 (opsional)
 //
 //  ── REFERENSI ──────────────────────────────────────────────────────────────
 //   * J. Welles Wilder (1978), New Concepts in Technical Trading Systems
@@ -32,13 +38,26 @@
 //   * Pivot struktur butuh `right bars` untuk konfirmasi -> selalu telat.
 //   * Fibonacci HANYA level minat, bukan support/resistance yang dijamin.
 //     Harus dikonfirmasi reaksi candle.
+//   * Statistik trade di dashboard itu PERKIRAAN: exit dicatat di harga SL/TP,
+//     tapi SL & TP yang kena di bar yang sama dihitung loss (urutan intrabar
+//     tidak diketahui). Tidak ada komisi/slippage.
+//   * Faktor HTF memakai request.security(lookahead_off): nilainya baru final
+//     setelah bar HTF tutup, jadi bisa beda dengan sinyal TF chart.
 //
 //  ── PERUBAHAN ──────────────────────────────────────────────────────────────
 //   1.0  2026-12-04  versi awal: 8 faktor skor, state+transisi, auto-fib,
 //                    manajemen posisi ATR, dashboard detail
+//   1.1  2026-12-04  fix ta.slope (pakai ta.linreg), HTF masuk skor (9 faktor),
+//                    label struktur di bar pivot, exit di harga SL/TP, BE baru
+//                    berlaku bar berikutnya, alert EXIT saat flip, ambang
+//                    volatilitas & toleransi fib jadi input
+//   1.2  2026-12-05  nama diubah ke "Confluence Pro" (market-agnostic:
+//                    saham Indonesia (IDX), saham AS (US), crypto spot,
+//                    crypto future, XAUUSD); rate Fibonacci ditentukan
+//                    sekali (fibRates / fibRetr / fibKey)
 // ============================================================================
 
-indicator("Gold Confluence Pro", "GoldConfPro", overlay = true,
+indicator("Confluence Pro", "ConfluencePro", overlay = true,
      max_labels_count = 500, max_lines_count = 100, max_boxes_count = 50)
 
 // ===========================================================================
@@ -48,7 +67,8 @@ gT        = "A · TREN (EMA)"
 emaFlen   = input.int(21,  "EMA Fast",  minval = 1, group = gT)
 emaSlen   = input.int(50,  "EMA Slow",  minval = 1, group = gT)
 emaMlen   = input.int(200, "EMA Macro", minval = 1, group = gT)
-slopeLen  = input.int(5,   "Slope EMA Macro (bar)", minval = 1, group = gT)
+slopeLen  = input.int(5,   "Slope EMA Macro (bar)", minval = 2, group = gT,
+     tooltip = "slope = linreg(EMA, n, 0) - linreg(EMA, n, 1), satuan poin/bar.")
 
 // ===========================================================================
 // B) MOMENTUM
@@ -78,6 +98,8 @@ adxMax    = input.float(25.0, "ADX kuat", step = 0.5, group = gStr)
 gVol      = "D · VOLATILITAS (ATR)"
 atrLen    = input.int(14, "ATR Length", group = gVol)
 atrAvgLen = input.int(50, "Rata-rata ATR (bandingan)", minval = 5, group = gVol)
+volExpMult = input.float(1.15, "ATR > x rata2 = volatilitas memuai", step = 0.01, minval = 1.0, group = gVol)
+volConMult = input.float(0.85, "ATR < x rata2 = volatilitas menyusut", step = 0.01, minval = 0.1, group = gVol)
 
 // ===========================================================================
 // E) FIBONACCI
@@ -89,6 +111,8 @@ fibLen    = input.int(120, "Window swing (bar)", minval = 20, group = gFib,
 showExt   = input.bool(true, "Extension 1.272 / 1.618", group = gFib)
 showGolden= input.bool(true, "Zona emas 0.382 - 0.618", group = gFib)
 showRej   = input.bool(true, "Label reaksi candle di level fib", group = gFib)
+nearAtrMult = input.float(0.35, "Toleransi dianggap \"dekat level\" (x ATR)", step = 0.05, minval = 0.0, group = gFib,
+     tooltip = "Candle dianggap menyentuh level fib kalau jarak close ke level <= nilai ini x ATR.")
 
 // ===========================================================================
 // F) STRUKTUR SWING (pola pasar)
@@ -103,7 +127,8 @@ pivR      = input.int(5, "Pivot Right", minval = 1, group = gSt)
 // G) TIMEFRAME LEBIH TINGGI
 // ===========================================================================
 gHTF      = "G · TIMEFRAME LEBIH TINGGI"
-useHTF    = input.bool(true, "Cek bias HTF", group = gHTF)
+useHTF    = input.bool(true, "Cek bias HTF", group = gHTF,
+     tooltip = "Kalau aktif, bias HTF jadi faktor skor ke-9 (searah = +1), bukan cuma tampilan.")
 htfTf     = input.timeframe("D", "Timeframe", group = gHTF)
 
 // ===========================================================================
@@ -112,8 +137,8 @@ htfTf     = input.timeframe("D", "Timeframe", group = gHTF)
 gEx       = "H · EKSEKUSI (ATR)"
 slMult    = input.float(1.5, "Stop Loss = ATR x", step = 0.1, group = gEx)
 rr        = input.float(2.0, "Reward : Risk",     step = 0.1, group = gEx)
-minScore  = input.int(5, "Skor minimum (dari 8)", minval = 1, maxval = 8, group = gEx,
-     tooltip = "Sinyal hanya muncul kalau minimal N faktor sejalan, DAN tidak ada sinyal lawan.")
+minScore  = input.int(5, "Skor minimum (dari 9)", minval = 1, maxval = 9, group = gEx,
+     tooltip = "Sinyal hanya muncul kalau minimal N faktor sejalan, DAN tidak ada sinyal lawan. Kalau struktur/HTF dimatikan, ambang otomatis turun ke jumlah faktor yang aktif.")
 useBE     = input.bool(true, "Breakeven setelah harga bergerak X ATR", group = gEx)
 beMult    = input.float(1.0, "Jarak aktivasi breakeven (ATR)", step = 0.1, group = gEx)
 maxHold   = input.int(60, "Maksimal hold (bar)", minval = 5, group = gEx)
@@ -132,7 +157,8 @@ showTable = input.bool(true, "Dashboard detail",      group = gV)
 emaF = ta.ema(close, emaFlen)
 emaS = ta.ema(close, emaSlen)
 emaM = ta.ema(close, emaMlen)
-slopeM = ta.slope(emaM, slopeLen)          // kemiringan EMA macro
+// pine v6 tidak punya ta.slope -> slope garis regresi = beda nilai linreg 1 bar
+slopeM = ta.linreg(emaM, slopeLen, 0) - ta.linreg(emaM, slopeLen, 1)
 
 [macdL, sigL, hist] = ta.macd(close, macdF, macdS, macdSig)
 histUp = hist > hist[1]                    // momentum menguat?
@@ -145,8 +171,8 @@ atrAvg = ta.sma(atr, atrAvgLen)
 volRatio = atrAvg > 0 ? atr / atrAvg : 1.0
 // volExp  = ATR > 1.15 x rata2  -> volatilitas memuai (breakout / news)
 // volCon  = ATR < 0.85 x rata2  -> volatilitas menyusut (konsolidasi)
-volExp = atrAvg > 0 and atr > atrAvg * 1.15
-volCon = atrAvg > 0 and atr < atrAvg * 0.85
+volExp = atrAvg > 0 and atr > atrAvg * volExpMult
+volCon = atrAvg > 0 and atr < atrAvg * volConMult
 
 [diP, diM, adx] = ta.dmi(diLen, adxLen)
 trending = adx >= adxMin                   // pasar TREND, bukan chop
@@ -181,10 +207,10 @@ structScore = (hh ? 1 : 0) + (hl ? 1 : 0) - (lh ? 1 : 0) - (ll ? 1 : 0)
 structUp = useStruct and structScore > 0
 structDn = useStruct and structScore < 0
 
-structTxt = structScore ==  2 ? "HH + HL  (bullish)" :
-             structScore ==  1 ? (hh ? "HH" : "HL") :
-             structScore == -2 ? "LH + LL  (bearish)" :
-             structScore == -1 ? (lh ? "LH" : "LL") : "MIXED"
+structTxt = hh and hl ? "HH + HL  (bullish)" :
+             lh and ll ? "LH + LL  (bearish)" :
+             hl and lh ? "HL + LH  (mixed)" :
+             hh ? "HH" : hl ? "HL" : lh ? "LH" : ll ? "LL" : "MIXED"
 
 // ===========================================================================
 // BIAS TIMEFRAME LEBIH TINGGI
@@ -200,6 +226,14 @@ if useHTF
 // ===========================================================================
 // FIBONACCI  —  SATU window, jadi swingHigh > swingLow selalu valid
 // ===========================================================================
+// Rate Fibonacci (satu definisi — dipakai untuk level yang digambar
+// dan untuk level "dekat" yang dipakai label reaksi):
+//   r = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618 }
+//   (0.618 = phi-1; 0.382 = 1 - 0.618; 0.236 = 0.382 * 0.618;
+//    1.272 = sqrt(1.618); 1.618 = phi)  -> docs/FORMULAS.md, "Fibonacci Retracement"
+var array<float> fibRates = array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618)
+var array<float> fibRetr  = array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)   // subset: r <= 1.0
+var array<float> fibKey   = array.from(0.382, 0.5, 0.618)                          // level kunci (0.382 / 0.5 / 0.618)
 hiOff = ta.highestbars(high, fibLen)        // offset negatif
 loOff = ta.lowestbars(low,  fibLen)
 hiIdx = 0 - hiOff                           // umur bar tertinggi (>= 0)
@@ -220,25 +254,30 @@ fibP(float r) => validFib ? fibLo + r * fibRange : na
 
 ratioNow = validFib ? (close - fibLo) / fibRange : na
 
-// zona emas
-inGolden = not na(ratioNow) and ratioNow >= 0.382 and ratioNow <= 0.618
+// zona emas (batas dari fibKey: 0.382 .. 0.618)
+goldenLo = array.get(fibKey, 0)    // 0.382
+goldenHi = array.get(fibKey, 2)    // 0.618
+inGolden = not na(ratioNow) and ratioNow >= goldenLo and ratioNow <= goldenHi
 
 // posisi harga relatif fib
 posTxt  = na(ratioNow) ? "-" :
            str.tostring(ratioNow * 100, "#.#") + "%" + (inGolden ? "  (zona emas)" : "")
 posCol  = na(ratioNow) ? color.gray :
-           inGolden ? color.orange : ratioNow > 0.618 ? color.green : color.red
+           inGolden ? color.orange : ratioNow > goldenHi ? color.green : color.red
 
 // --- reaksi candle di level kunci (0.382 / 0.5 / 0.618) ---
-nearLevel = false
-nearPrice = na
-nearRatio = na
+bool nearLevel = false
+float nearPrice = na
+float nearRatio = na
 if validFib and atr > 0
-    keyRs = array.from(0.382, 0.5, 0.618)
-    for i = 0 to array.size(keyRs) - 1
-        r  = array.get(keyRs, i)
+    // ambil level TERDEKAT, bukan level terakhir yang kena filter
+    float bestDist = nearAtrMult * atr
+    for i = 0 to array.size(fibKey) - 1
+        r  = array.get(fibKey, i)
         lp = fibLo + r * fibRange
-        if math.abs(close - lp) <= 0.35 * atr
+        dist = math.abs(close - lp)
+        if dist <= bestDist
+            bestDist  := dist
             nearLevel := true
             nearPrice := lp
             nearRatio := r
@@ -250,7 +289,7 @@ bullRej  = nearLevel and close > open and dnWick >= bodySz and close >= nearPric
 bearRej  = nearLevel and close < open and upWick >= bodySz and close <= nearPrice
 
 // ===========================================================================
-// SKOR KONFLUENSI  (8 faktor)
+// SKOR KONFLUENSI  (9 faktor; HTF & struktur bisa dimatikan)
 // ===========================================================================
 // FAKTOR LONG
 f1L = emaF > emaS                                   // tren menengah naik
@@ -261,25 +300,31 @@ f5L = diBull                                        // DI+ > DI-
 f6L = trending                                      // ADX >= ambang (bukan chop)
 f7L = rsi > rsiBuy and rsiUp                         // RSI di atas ambang & menanjak
 f8L = structUp                                      // struktur HH/HL
+f9L = useHTF and htfUp                               // bias HTF searah
 
 // FAKTOR SELL
 f1S = emaF < emaS
 f2S = close < emaM
 f3S = slopeM < 0
-f4S = not histUp
+f4S = hist < hist[1]                                 // momentum MACD melemah
 f5S = not diBull
 f6S = trending
 f7S = rsi < rsiSell and not rsiUp
 f8S = structDn
+f9S = useHTF and not htfUp
 
 bullScore = (f1L ? 1 : 0) + (f2L ? 1 : 0) + (f3L ? 1 : 0) + (f4L ? 1 : 0) +
-             (f5L ? 1 : 0) + (f6L ? 1 : 0) + (f7L ? 1 : 0) + (f8L ? 1 : 0)
+             (f5L ? 1 : 0) + (f6L ? 1 : 0) + (f7L ? 1 : 0) + (f8L ? 1 : 0) + (f9L ? 1 : 0)
 bearScore = (f1S ? 1 : 0) + (f2S ? 1 : 0) + (f3S ? 1 : 0) + (f4S ? 1 : 0) +
-             (f5S ? 1 : 0) + (f6S ? 1 : 0) + (f7S ? 1 : 0) + (f8S ? 1 : 0)
+             (f5S ? 1 : 0) + (f6S ? 1 : 0) + (f7S ? 1 : 0) + (f8S ? 1 : 0) + (f9S ? 1 : 0)
+
+// faktor yang aktif: 7 selalu ada + struktur + HTF (masing-masing opsional)
+maxFactors  = 7 + (useStruct ? 1 : 0) + (useHTF ? 1 : 0)
+effMinScore = math.min(minScore, maxFactors)
 
 // STATE: harus lolos ambang DAN tidak ada pihak lawan yang juga lolos
-wantLong  = bullScore >= minScore and bearScore <  minScore
-wantShort = bearScore >= minScore and bullScore <  minScore
+wantLong  = bullScore >= effMinScore and bearScore <  effMinScore
+wantShort = bearScore >= effMinScore and bullScore <  effMinScore
 
 // TRANSISI: hanya 1 sinyal per perubahan state -> tidak numpuk
 longEntry  = wantLong  and not wantLong[1]
@@ -299,31 +344,41 @@ var int nTrades = 0
 var int nWins   = 0
 var int nLoss   = 0
 
+bool tradeClosed = false      // trade ditutup di bar ini (alert EXIT)
+bool openedLong  = false      // entry yang benar-benar tereksekusi
+bool openedShort = false
+
 // --- 1) EXIT ---
+// Urutan: cek SL/TP dulu dengan level dari bar sebelumnya, baru geser BE.
+// Kalau BE digeser sebelum cek, SL breakeven bisa "kena" low/high intrabar
+// yang terjadi sebelum BE aktif.
 if pos != 0
     barsHeld := barsHeld + 1
 
-    // breakeven
-    if useBE and pos == 1 and close > posEntry + beMult * atr
-        posSL := math.max(posSL, posEntry)
-    if useBE and pos == -1 and close < posEntry - beMult * atr
-        posSL := math.min(posSL, posEntry)
-
     bool hitSL = pos == 1 ? low  <= posSL : high >= posSL
     bool hitTP = pos == 1 ? high >= posTP : low  <= posTP
-    bool to    = barsHeld >= maxHold
+    bool timeout = barsHeld >= maxHold
     bool flip  = (pos ==  1 and shortEntry) or (pos == -1 and longEntry)
 
-    if hitSL or hitTP or to or flip
-        float pnl = pos == 1 ? close - posEntry : posEntry - close
+    if hitSL or hitTP or timeout or flip
+        // exit di harga level, bukan close; SL & TP kena di bar yang sama
+        // -> pakai SL (konservatif, urutan intrabar tidak diketahui)
+        float exitPx = hitSL ? posSL : hitTP ? posTP : close
+        float pnl    = pos == 1 ? exitPx - posEntry : posEntry - exitPx
         nTrades := nTrades + 1
-        if hitSL
-            nLoss := nLoss + 1
-        else if hitTP or pnl > 0
+        if pnl > 0
             nWins := nWins + 1
         else
             nLoss := nLoss + 1
         pos := 0
+        tradeClosed := true
+
+    // BE hanya kalau posisi masih terbuka; efeknya mulai bar berikutnya
+    if pos != 0
+        if useBE and pos == 1 and close > posEntry + beMult * atr
+            posSL := math.max(posSL, posEntry)
+        if useBE and pos == -1 and close < posEntry - beMult * atr
+            posSL := math.min(posSL, posEntry)
 
 // --- 2) ENTRY (hanya saat FLAT) ---
 if pos == 0
@@ -334,6 +389,7 @@ if pos == 0
         posTP    := close + slMult * atr * rr
         entryBar := bar_index
         barsHeld := 0
+        openedLong := true
     else if shortEntry
         pos      := -1
         posEntry := close
@@ -341,6 +397,7 @@ if pos == 0
         posTP    := close - slMult * atr * rr
         entryBar := bar_index
         barsHeld := 0
+        openedShort := true
 
 winRate = nTrades > 0 ? 100.0 * nWins / nTrades : na
 
@@ -354,8 +411,9 @@ plot(showEma ? emaM : na, "EMA Macro", color = color.new(color.fuchsia, 0), line
 // ===========================================================================
 // GAMBAR — SINYAL (transisi state, jadi tidak numpuk)
 // ===========================================================================
-plotshape(longEntry,  "LONG",  shape.labelup,   location.belowbar, color.new(color.green, 0), text = "LONG",  textcolor = color.white, size = size.small)
-plotshape(shortEntry, "SHORT", shape.labeldown, location.abovebar, color.new(color.red,   0), text = "SHORT", textcolor = color.white, size = size.small)
+// pakai entry yang tereksekusi, bukan raw signal, supaya marker = trade
+plotshape(openedLong,  "LONG",  shape.labelup,   location.belowbar, color.new(color.green, 0), text = "LONG",  textcolor = color.white, size = size.small)
+plotshape(openedShort, "SHORT", shape.labeldown, location.abovebar, color.new(color.red,   0), text = "SHORT", textcolor = color.white, size = size.small)
 
 // ===========================================================================
 // GAMBAR — GARIS ENTRY / SL / TP (hanya posisi terbuka)
@@ -363,6 +421,15 @@ plotshape(shortEntry, "SHORT", shape.labeldown, location.abovebar, color.new(col
 var line lEntry = na
 var line lSL    = na
 var line lTP    = na
+
+// kalau garis dimatikan, hapus yang lama supaya tidak nyangkut di chart
+if not showSLTP and not na(lEntry)
+    line.delete(lEntry)
+    line.delete(lSL)
+    line.delete(lTP)
+    lEntry := na
+    lSL    := na
+    lTP    := na
 
 if showSLTP
     if pos != 0
@@ -418,8 +485,7 @@ if useFib and fibChanged
         box.delete(fibBox)
         fibBox := na
 
-    lvls = showExt ? array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618) :
-                     array.from(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)
+    lvls = showExt ? fibRates : fibRetr
 
     for i = 0 to array.size(lvls) - 1
         r     = array.get(lvls, i)
@@ -447,12 +513,12 @@ if useFib and fibChanged
              yloc      = yloc.price))
 
     if showGolden
-        fibBox := box.new(bar_index - 3, fibLo + 0.618 * fibRange, bar_index + 1, fibLo + 0.382 * fibRange,
+        fibBox := box.new(bar_index - 3, fibLo + goldenHi * fibRange, bar_index + 1, fibLo + goldenLo * fibRange,
              bgcolor      = color.new(color.yellow, 93),
              border_color = color.new(color.yellow, 85),
              border_width = 1)
 
-if useFib and validFib
+if useFib and validFib and array.size(fibLines) > 0 and array.size(fibLabels) > 0
     for i = 0 to array.size(fibLines) - 1
         line.set_x2(array.get(fibLines, i), bar_index + 1)
     for i = 0 to array.size(fibLabels) - 1
@@ -476,13 +542,14 @@ if showRej and validFib
              size      = size.tiny)
 
 // struktur swing
+// pivot baru dikonfirmasi `pivR` bar setelah swing-nya -> label digeser balik
 if showStruct
     if not na(ph)
-        label.new(bar_index, high, lh ? "LH" : hh ? "HH" : "H",
+        label.new(bar_index - pivR, ph, lh ? "LH" : hh ? "HH" : "H",
              style = label.style_label_down, color = color.new(color.black, 40),
              textcolor = lh ? color.red : color.lime, size = size.tiny, yloc = yloc.abovebar)
     if not na(pl)
-        label.new(bar_index, low, ll ? "LL" : hl ? "HL" : "L",
+        label.new(bar_index - pivR, pl, ll ? "LL" : hl ? "HL" : "L",
              style = label.style_label_up, color = color.new(color.black, 40),
              textcolor = ll ? color.red : color.lime, size = size.tiny, yloc = yloc.belowbar)
 
@@ -492,7 +559,7 @@ if showStruct
 var table dash = table.new(position.top_right, 3, 17, border_width = 1)
 
 if showTable and barstate.islast
-    table.cell(dash, 0, 0, "GOLD CONFLUENCE PRO", bgcolor = color.new(color.navy, 15), text_color = color.white)
+    table.cell(dash, 0, 0, "CONFLUENCE PRO", bgcolor = color.new(color.navy, 15), text_color = color.white)
     table.cell(dash, 1, 0, timeframe.period,            bgcolor = color.new(color.navy, 15), text_color = color.white)
     table.cell(dash, 2, 0, str.tostring(close, "#.##"), bgcolor = color.new(color.navy, 15), text_color = color.yellow)
 
@@ -549,7 +616,8 @@ if showTable and barstate.islast
 
     // 9 HTF
     table.cell(dash, 0, 9, "Bias HTF " + htfTf)
-    table.cell(dash, 1, 9, useHTF ? htfTxt : "OFF", text_color = htfUp ? color.green : color.red)
+    table.cell(dash, 1, 9, useHTF ? htfTxt : "OFF",
+         text_color = not useHTF ? color.gray : htfUp ? color.green : color.red)
     table.cell(dash, 2, 9, "")
 
     // 10 Fib arah leg
@@ -572,7 +640,8 @@ if showTable and barstate.islast
     // 13 Skor
     table.cell(dash, 0, 13, "Skor BULL / BEAR")
     table.cell(dash, 1, 13, str.tostring(bullScore) + "  /  " + str.tostring(bearScore) +
-         "   (min " + str.tostring(minScore) + ")", text_color = color.white)
+         "   (min " + str.tostring(effMinScore) + " dari " + str.tostring(maxFactors) + ")",
+         text_color = color.white)
     table.cell(dash, 2, 13, "")
 
     // 14 Posisi
@@ -583,8 +652,8 @@ if showTable and barstate.islast
     table.cell(dash, 2, 14, pos != 0 ? str.tostring(posEntry, "#.##") + " · SL " + str.tostring(posSL, "#.##") +
          " · TP " + str.tostring(posTP, "#.##") : "", text_color = posCol2)
 
-    // 15 Statistik
-    table.cell(dash, 0, 15, "Statistik trade")
+    // 15 Statistik (perkiraan: exit di harga SL/TP, tanpa komisi/slippage)
+    table.cell(dash, 0, 15, "Statistik trade (≈)")
     table.cell(dash, 1, 15, str.tostring(nTrades) + " trade · " + str.tostring(nWins) + "W / " + str.tostring(nLoss) + "L")
     table.cell(dash, 2, 15, na(winRate) ? "-" : str.tostring(winRate, "#.#") + "%",
          text_color = not na(winRate) and winRate >= 50 ? color.green : color.red)
@@ -601,8 +670,6 @@ if showTable and barstate.islast
 // ===========================================================================
 // ALERT
 // ===========================================================================
-var bool wasPos = false
-alertcondition(longEntry,  "LONG",  "GoldConfPro LONG  @ {{close}}")
-alertcondition(shortEntry, "SHORT", "GoldConfPro SHORT @ {{close}}")
-alertcondition(wasPos and pos == 0, "EXIT", "GoldConfPro EXIT @ {{close}}")
-wasPos := pos != 0
+alertcondition(openedLong,  "LONG",  "ConfluencePro LONG  @ {{close}}")
+alertcondition(openedShort, "SHORT", "ConfluencePro SHORT @ {{close}}")
+alertcondition(tradeClosed, "EXIT",  "ConfluencePro EXIT @ {{close}}")

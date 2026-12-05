@@ -49,7 +49,7 @@ indicators/
 
 1. Salin `templates/indicator.pine` ke kategori yang sesuai.
 2. Isi bagian **RUMUS & REFERENSI** di header — wajib.
-3. Tulis file-nya `snake_case.pine`, contoh: `gold_confluence_pro.pine`.
+3. Tulis file-nya `snake_case.pine`, contoh: `confluence_pro.pine`.
 4. Update tabel di `docs/INDICATORS.md`.
 5. Commit.
 

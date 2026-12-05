@@ -3,7 +3,7 @@
 ## Penamaan file
 
 - `snake_case.pine`
-- Contoh: `gold_confluence_pro.pine`, `auto_fibonacci.pine`
+- Contoh: `confluence_pro.pine`, `auto_fibonacci.pine`
 - Simpan di folder kategori yang sesuai: `pine/<kategori>/`
 
 ## Struktur file

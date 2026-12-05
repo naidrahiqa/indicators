@@ -36,6 +36,27 @@ EMA_t = alpha * P_t + (1 - alpha) * EMA_{t-1}
 
 ---
 
+## Slope — kemiringan garis regresi
+
+**Rujukan:** pendekatan engineering (least squares); tidak ada nama penulis.
+**Kategori:** trend
+
+```
+slope_t = linreg(P, n, 0) - linreg(P, n, 1)
+```
+
+`linreg(P, n, offset)` = nilai garis regresi least-squares pada `offset` bar ke
+belakang. Selisih nilai sekarang dengan satu bar sebelumnya = kemiringan
+(poin/bar).
+
+- **Kenapa bukan `ta.slope`?** Pine v6 tidak punya fungsi itu. `ta.linreg`
+  adalah built-in resmi, jadi slope dihitung dari selisihnya.
+- Dipakai di Confluence Pro untuk `slopeM` (slope EMA macro).
+- **Jebakan:** `slopeLen` terlalu kecil = slope goyang dan balik arah tiap bar.
+  Ini pengukur arah/kecepatan, bukan sinyal entry.
+
+---
+
 ## SMA — Simple Moving Average
 
 **Rujukan:** standar.
@@ -153,6 +174,8 @@ r = { 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0,
       1.272, 1.618 }        // >1.0 = extension
 ```
 
+Setiap indikator yang memakai level ini harus memakai **satu set yang sama** (Confluence Pro mendefinisinya sekali di kode).
+
 Asal-usul angkanya:
 
 | r | Cara dapat |
@@ -257,6 +280,15 @@ short: if close < entry - k_BE * ATR  ->  SL = min(SL, entry)
 // batas holding -> force close, supaya posisi tidak menggantung
 if barsHeld >= maxHold -> close at market
 ```
+
+Catatan implementasi (Confluence Pro):
+
+- Trade dicatat exit di harga `SL`/`TP`, bukan di `close` saat bar itu.
+- Kalau `SL` dan `TP` kena di bar yang sama, urutan intrabar tidak bisa
+diketahui di Pine → dihitung **loss** (konservatif).
+- Pergeseran breakeven dievaluasi setelah pengecekan SL/TP, jadi SL breakeven
+baru berlaku **bar berikutnya**.
+- Tidak ada komisi/slippage → win-rate di dashboard hanya perkiraan.
 
 ---
 
