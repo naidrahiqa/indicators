@@ -1,92 +1,93 @@
-# Konvensi repo
+# Repo conventions
 
-## Penamaan file
+## File naming
 
 - `snake_case.pine`
-- Contoh: `confluence_pro.pine`, `auto_fibonacci.pine`
-- Simpan indikator satuan di `pine/single/<kategori>/`,
-  indikator gabungan di `pine/combined/`
+- Examples: `confluence_pro.pine`, `auto_fibonacci.pine`
+- Keep standalone indicators in `pine/single/<category>/`,
+  combined indicators in `pine/combined/`
 
-## Struktur file
+## File structure
 
-Setiap file indikator wajib berurutan seperti ini:
+Every indicator file must follow this order:
 
 ```
-1.  Komentar kredit / @author
+1.  Credit / @author comment
 2.  //@version=6
-3.  Blok komentar besar: nama, kategori, RUMUS, REFERENSI, JEBAKAN, PERUBAHAN
+3.  Large comment block: name, category, FORMULA, REFERENCE, PITFALLS, CHANGELOG
 4.  indicator(...)
-5.  INPUT (dikelompokkan per grup)
-6.  HITUNGAN
-7.  LOGIKA SINYAL
-8.  PLOT
-9.  DASHBOARD (opsional)
-10. ALERT
+5.  INPUTS (grouped by group)
+6.  CALCULATION
+7.  SIGNAL LOGIC
+8.  PLOTS
+9.  DASHBOARD (optional)
+10. ALERTS
 ```
 
-## Rumus
+## Formulas
 
-Tulis rumusnya **eksplisit** di blok header. Ini aturan utama repo:
+Write the formula **explicitly** in the header block. This is the repo's main
+rule:
 
 ```pine
-//  ── RUMUS ──────────────────────────────────────────────────────────────────
+//  ── FORMULA ────────────────────────────────────────────────────────────────
 //      alpha = 2 / (n + 1)
 //      EMA_t = alpha * P_t + (1 - alpha) * EMA_{t-1}
 ```
 
-Kalau rumusnya sudah tercantum di [`docs/FORMULAS.md`](docs/FORMULAS.md),
-cukup tulis nama bagiannya + tautan. Kalau belum, tambahkan ke FORMULAS.md.
+If the formula is already listed in [`docs/FORMULAS.md`](FORMULAS.md), just write
+the section name plus a link. If it is not, add it to FORMULAS.md.
 
-## Referensi
+## References
 
-Sebut penulis + tahun kalau ada:
+Cite the author + year when one exists:
 
 ```
-//  ── REFERENSI ──────────────────────────────────────────────────────────────
+//  ── REFERENCE ──────────────────────────────────────────────────────────────
 //  J. Welles Wilder (1978), New Concepts in Technical Trading Systems
 ```
 
-Kalau tidak ada rujukan (rumus karangan sendiri / pendekatan engineering),
-tulis **kenapa** dipilih. Jangan mengarang nama penulis.
+If there is no reference (your own formula / an engineering approach), write
+**why** it was chosen. Never invent an author name.
 
-## Jebakan
+## Pitfalls
 
-Selalu tulis kapan indikator ini menipu:
+Always write down when the indicator deceives:
 
 ```
-//  ── JEBAKAN ────────────────────────────────────────────────────────────────
-//  EMA selalu lagging. Bagus untuk filter arah, bukan untuk prediksi reversal.
+//  ── PITFALLS ───────────────────────────────────────────────────────────────
+//  The EMA always lags. Good for filtering direction, not for predicting reversals.
 ```
 
-## Parameter
+## Parameters
 
-- Semua angka yang bisa diubah harus lewat `input.*`, jangan angka mati.
-- Kelompokkan pakai `group = ...`.
-- Beri `tooltip` untuk input yang tidak jelas fungsinya.
+- Every changeable number must come through `input.*`, never hardcoded.
+- Group them with `group = ...`.
+- Add a `tooltip` for inputs whose purpose is not obvious.
 
-## Sinyal
+## Signals
 
-Jangan pakai `crossover`/`crossunder` mentah sebagai satu-satunya pemicu.
-Pakai pola state + transisi:
+Never use a raw `crossover`/`crossunder` as the only trigger. Use the state +
+transition pattern:
 
 ```pine
 wantLong  = score >= minScore and scoreOpp < minScore
 longEntry = wantLong and not wantLong[1]
 ```
 
-Alasan detail: [`docs/FORMULAS.md`](docs/FORMULAS.md) → bagian *Konfluensi*.
+Full reasoning: [`docs/FORMULAS.md`](FORMULAS.md) → the *Confluence* section.
 
-## Grafik (line / label / box)
+## Charts (line / label / box)
 
-Pine membatasi jumlah objek grafik. Aturan:
+Pine limits the number of drawing objects. Rules:
 
-- Jangan bikin `line`/`label` baru di tiap bar kalau tidak perlu.
-- Untuk objek yang "selamanya", simpan di `var` dan **hapus yang lama** sebelum
-  membuat yang baru.
-- Untuk garis yang menempel lama (fib, SL/TP), update pakai `line.set_x2()`
-  bar per bar, bukan `extend = extend.right` untuk setiap sinyal.
+- Do not create a new `line`/`label` on every bar unless needed.
+- For objects that live "forever", keep them in a `var` and **delete the old
+  one** before creating a new one.
+- For lines that stay on the chart (fib, SL/TP), update them with
+  `line.set_x2()` bar by bar instead of `extend = extend.right` for every signal.
 
-## Cek sebelum commit
+## Check before committing
 
 ```bash
 tools/check.sh
@@ -94,12 +95,12 @@ tools/check.sh
 
 ## Commit
 
-Pakai format:
+Use the format:
 
 ```
-<kategori>: <apa yang berubah>
+<category>: <what changed>
 
-contoh:
-combined: tambah filter ADX & exit otomatis
-fibonacci: perbaiki pengambilan swing pakai satu window
+examples:
+combined: add ADX filter & automatic exit
+fibonacci: fix swing capture with a single window
 ```
