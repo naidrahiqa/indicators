@@ -117,11 +117,32 @@ longEntry = wantLong and not wantLong[1]     // transition, not an event
 `wantLong` and `wantShort` are mutually exclusive → they never collide on the
 same bar, and there is only 1 signal per state change → signals do not pile up.
 
+Three extra filters keep the markers from firing late:
+
+```
+chaseLong  = useChase and close > EMA_fast + chaseAtr * ATR     // no buying the top
+chaseShort = useChase and close < EMA_fast - chaseAtr * ATR     // no selling the bottom
+coolOk     = bar_index - lastExitBar >= coolBars                // pause after an exit
+longEntry  = barstate.isconfirmed and coolOk and wantLong  and not wantLong[1]  and not chaseLong
+shortEntry = barstate.isconfirmed and coolOk and wantShort and not wantShort[1] and not chaseShort
+```
+
+- **Anti-chase** (`useChase`, default on, `chaseAtr` default `1.0`): the entry is
+  cancelled when close is already more than `chaseAtr x ATR` beyond the fast EMA
+  in the trade's direction.
+- **Cooldown** (`coolBars`, default `3` bars): after a position closes, no new
+  entry for `coolBars` bars — prevents back-to-back signals when the market chops.
+- **Bar confirmation**: signals are only evaluated on closed bars
+  (`barstate.isconfirmed`), so realtime markers do not change mid-bar.
+
 **Position management:** ATR-based SL/TP (default `1.5 ATR`, RR `2.0`),
 breakeven after `1.0 ATR` (effective from the next bar), hold limit `60` bars,
 automatic exit when the direction flips. Trades are booked at the SL/TP price,
 and the dashboard statistics are **estimates** — when SL and TP are both hit on
 the same bar the trade is counted as a loss, with no commission or slippage.
+Exits that end at breakeven (SL already moved to entry) are counted separately
+as `BE`, not as losses, and the win rate uses decisive trades only
+(`wins / (wins + losses)`).
 
 **Fibonacci:** `SwingHigh`/`SwingLow` are taken from the **same window** via
 `ta.highestbars` / `ta.lowestbars` — this guarantees `fibHi > fibLo` and avoids

@@ -38,6 +38,8 @@
 //   * Pivot struktur butuh `right bars` untuk konfirmasi -> selalu telat.
 //   * Fibonacci HANYA level minat, bukan support/resistance yang dijamin.
 //     Harus dikonfirmasi reaksi candle.
+//   * Sinyal tetap trend-following: walaupun ada filter anti-chase, entry selalu
+//     terjadi SETELAH gerakan mulai. Jangan harap dapat harga paling bawah.
 //   * Statistik trade di dashboard itu PERKIRAAN: exit dicatat di harga SL/TP,
 //     tapi SL & TP yang kena di bar yang sama dihitung loss (urutan intrabar
 //     tidak diketahui). Tidak ada komisi/slippage.
@@ -55,6 +57,9 @@
 //                    saham Indonesia (IDX), saham AS (US), crypto spot,
 //                    crypto future, XAUUSD); rate Fibonacci ditentukan
 //                    sekali (fibRates / fibRetr / fibKey)
+//   1.3  2026-12-05  akurasi sinyal: filter anti-chase (jarak close ke EMA fast
+//                    dalam ATR), jeda antar entry setelah exit, sinyal hanya di
+//                    bar yang sudah tutup, exit breakeven dipisah dari loss
 // ============================================================================
 
 indicator("Confluence Pro", "ConfluencePro", overlay = true,
@@ -142,6 +147,11 @@ minScore  = input.int(5, "Skor minimum (dari 9)", minval = 1, maxval = 9, group 
 useBE     = input.bool(true, "Breakeven setelah harga bergerak X ATR", group = gEx)
 beMult    = input.float(1.0, "Jarak aktivasi breakeven (ATR)", step = 0.1, group = gEx)
 maxHold   = input.int(60, "Maksimal hold (bar)", minval = 5, group = gEx)
+useChase  = input.bool(true, "Filter anti-chase (jangan entry di ujung gerakan)", group = gEx,
+     tooltip = "Entry dibatalkan kalau close sudah lebih dari X ATR di luar EMA fast searah trade. Mencegah jual di dasar dan beli di puncak gerakan.")
+chaseAtr  = input.float(1.0, "Batas jarak dari EMA fast (x ATR)", step = 0.1, minval = 0.1, group = gEx)
+coolBars  = input.int(3, "Jeda minimum antar entry (bar)", minval = 0, group = gEx,
+     tooltip = "Setelah posisi ditutup, tunggu sekian bar sebelum boleh entry lagi. Mencegah sinyal beruntun saat market bolak-balik.")
 
 // ===========================================================================
 // I) TAMPILAN
@@ -327,8 +337,22 @@ wantLong  = bullScore >= effMinScore and bearScore <  effMinScore
 wantShort = bearScore >= effMinScore and bullScore <  effMinScore
 
 // TRANSISI: hanya 1 sinyal per perubahan state -> tidak numpuk
-longEntry  = wantLong  and not wantLong[1]
-shortEntry = wantShort and not wantShort[1]
+rawLong  = wantLong  and not wantLong[1]
+rawShort = wantShort and not wantShort[1]
+
+// FILTER LOKASI (anti-chase): harga sudah terlalu jauh dari EMA fast searah trade?
+// Long yang mengejar harga mahal / short di dasar gerakan adalah sumber sinyal
+// telat, jadi entry-nya dibatalkan.
+chaseLong  = useChase and close > emaF + chaseAtr * atr
+chaseShort = useChase and close < emaF - chaseAtr * atr
+
+// JEDA: setelah exit, tunggu `coolBars` bar sebelum boleh entry lagi
+var int lastExitBar = na
+coolOk = bar_index - nz(lastExitBar, -100000) >= coolBars
+
+// Sinyal hanya dihitung di bar yang sudah tutup -> marker tidak berubah intrabar
+longEntry  = barstate.isconfirmed and coolOk and rawLong  and not chaseLong
+shortEntry = barstate.isconfirmed and coolOk and rawShort and not chaseShort
 
 // ===========================================================================
 // POSISI & EKSEKUSI
@@ -343,6 +367,7 @@ var int   barsHeld = 0
 var int nTrades = 0
 var int nWins   = 0
 var int nLoss   = 0
+var int nBE     = 0            // exit breakeven (SL sudah digeser ke entry) bukan loss
 
 bool tradeClosed = false      // trade ditutup di bar ini (alert EXIT)
 bool openedLong  = false      // entry yang benar-benar tereksekusi
@@ -368,9 +393,12 @@ if pos != 0
         nTrades := nTrades + 1
         if pnl > 0
             nWins := nWins + 1
-        else
+        else if pnl < 0
             nLoss := nLoss + 1
+        else
+            nBE := nBE + 1
         pos := 0
+        lastExitBar := bar_index
         tradeClosed := true
 
     // BE hanya kalau posisi masih terbuka; efeknya mulai bar berikutnya
@@ -399,7 +427,8 @@ if pos == 0
         barsHeld := 0
         openedShort := true
 
-winRate = nTrades > 0 ? 100.0 * nWins / nTrades : na
+// win rate dihitung dari trade yang decisive saja; exit breakeven dipisah
+winRate = (nWins + nLoss) > 0 ? 100.0 * nWins / (nWins + nLoss) : na
 
 // ===========================================================================
 // GAMBAR — EMA
@@ -649,7 +678,7 @@ if showTable and barstate.islast
          pos != 0 ? "TP " + str.tostring(posTP, "#.##") : "-", posCol2, posCol2)
 
     // 16 Statistik (perkiraan: exit di harga SL/TP, tanpa komisi/slippage)
-    dashRow(dash, 16, "Statistik (" + str.tostring(nTrades) + " trade)",
+    dashRow(dash, 16, "Statistik (" + str.tostring(nTrades) + " trade" + (nBE > 0 ? ", " + str.tostring(nBE) + " BE" : "") + ")",
          str.tostring(nWins) + "W / " + str.tostring(nLoss) + "L",
          na(winRate) ? "-" : str.tostring(winRate, "#.#") + "%",
          color.silver, not na(winRate) and winRate >= 50 ? color.green : color.red)

@@ -341,10 +341,26 @@ bearScore = sum(f_i for i = 1..N that align with selling)
 wantLong  = bullScore >= minScore and bearScore < minScore
 wantShort = bearScore >= minScore and bullScore < minScore
 
-// TRANSITION — only 1 signal per state change
-longEntry  = wantLong  and not wantLong[1]
-shortEntry = wantShort and not wantShort[1]
+// TRANSITION — only 1 signal per state change (raw state)
+rawLong  = wantLong  and not wantLong[1]
+rawShort = wantShort and not wantShort[1]
+
+// LOCATION FILTER — do not chase the end of a move
+chaseLong  = close > EMA_fast + k_chase * ATR      // buying too far above the fast EMA
+chaseShort = close < EMA_fast - k_chase * ATR      // selling too far below the fast EMA
+
+// COOLDOWN — pause after an exit
+coolOk = bar_index - lastExitBar >= n_cool
+
+// FINAL SIGNAL — confirmed bar only, so realtime markers do not repaint
+longEntry  = barstate.isconfirmed and coolOk and rawLong  and not chaseLong
+shortEntry = barstate.isconfirmed and coolOk and rawShort and not chaseShort
 ```
+
+Because every trend factor (EMA, MACD, RSI, structure, HTF) is lagging, a signal
+by definition arrives *after* the move has started. The anti-chase filter at
+least stops the system from entering at the very extreme (selling the low,
+buying the high), and the cooldown stops signal piles when the market chops.
 
 The factors use the component formulas above: EMA + slope, MACD, RSI, DMI/ADX,
 ATR, swing structure, Fibonacci, and HTF bias.
@@ -384,6 +400,8 @@ Implementation notes (Confluence Pro):
 - The breakeven shift is evaluated after the SL/TP check, so a new breakeven SL
   only applies from the **next bar**.
 - No commission or slippage → the win rate on the dashboard is an estimate only.
+- Exits at breakeven (`pnl == 0`, SL already moved to entry) are counted as `BE`,
+  not as losses, and the win rate is `wins / (wins + losses)`.
 
 ---
 
